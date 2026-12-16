@@ -24,7 +24,7 @@ pub async fn set_capsule(app: AppHandle, enabled: bool) -> tauri::Result<()> {
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Shape { Ball, Pill, Card }
+pub enum Shape { Ball, Pill, Card, Menu, Edge }
 
 // Anchor to the nearest horizontal screen edge and keep the whole window inside the work area.
 fn anchor(pos: i32, old: i32, new: i32, origin: i32, extent: i32) -> i32 {
@@ -33,7 +33,7 @@ fn anchor(pos: i32, old: i32, new: i32, origin: i32, extent: i32) -> i32 {
 }
 
 #[tauri::command]
-pub async fn layout_capsule(window: WebviewWindow, shape: Shape) -> tauri::Result<()> {
+pub async fn layout_capsule(window: WebviewWindow, shape: Shape, size: u32) -> tauri::Result<()> {
     if window.label() != "capsule" { return Ok(()); }
     let first = !window.is_visible()?;
     let reference = if first { window.get_webview_window("main") } else { None };
@@ -42,8 +42,11 @@ pub async fn layout_capsule(window: WebviewWindow, shape: Shape) -> tauri::Resul
     let area = monitor.work_area();
     let scale = monitor.scale_factor();
     let px = |value: f64| (value * scale).round() as i32;
+    let diameter = size.clamp(40, 88) as f64 + 8.;
     let (w, h) = match shape {
-        Shape::Ball => (64., 64.),
+        Shape::Ball => (diameter, diameter),
+        Shape::Menu => (diameter + 176., 160.),
+        Shape::Edge => (22., diameter),
         Shape::Pill => (284., 82.),
         Shape::Card => (344., 174.),
     };
@@ -52,7 +55,10 @@ pub async fn layout_capsule(window: WebviewWindow, shape: Shape) -> tauri::Resul
     let (screen_w, screen_h) = (area.size.width as i32, area.size.height as i32);
     let old = window.inner_size()?;
     let pos = window.outer_position()?;
-    let (x, y) = if first {
+    let (x, y) = if matches!(shape, Shape::Edge) {
+        let x = if pos.x - left + old.width as i32 / 2 < screen_w / 2 { left } else { left + screen_w - width };
+        (x, (pos.y + (old.height as i32 - height)/2).clamp(top, top + (screen_h-height).max(0)))
+    } else if first {
         (left + screen_w - width - px(24.), top + (screen_h - height) / 2)
     } else {
         (anchor(pos.x, old.width as i32, width, left, screen_w),

@@ -1,13 +1,20 @@
 <template>
-  <div class="shell" @contextmenu.prevent="hide" @mouseenter="hold" @mouseleave="schedule"
+  <div :class="['shell',{still:!prefs.motion}]" :style="{opacity:prefs.opacity/100}" @contextmenu.prevent="toggleMenu" @mouseenter="enter" @mouseleave="leave"
     @keydown.esc="collapse" @focusin="hold" @focusout="schedule">
-    <section :class="['capsule', shape]" @pointerdown="beginDrag" @pointermove="move"
+    <button v-if="shape === 'edge'" class="edge" aria-label="展开悬浮球" @click="unfold"><img :src="portrait" alt="" /></button>
+    <div v-if="shape === 'menu'" class="menu">
+      <button @click="clipboard"><Clipboard />翻译剪贴板</button>
+      <button @click="openMain"><AppWindow />打开主窗口</button>
+      <button @click="dock"><PanelRightClose />贴边隐藏</button>
+      <button @click="hide"><EyeOff />隐藏悬浮球</button>
+    </div>
+    <section v-if="shape !== 'edge'" :class="['capsule', shape]" @pointerdown="beginDrag" @pointermove="move"
       @pointerup="press = undefined" @pointercancel="press = undefined">
       <div class="top">
         <button class="mascot" aria-label="打开译小卷主窗口" @click="openMain">
           <img :src="portrait" alt="" draggable="false" />
         </button>
-        <template v-if="task.state === 'working'">
+        <template v-if="task.state === 'working' && !menu">
           <div class="activity">
             <strong>{{ task.stage === 'analysis' ? '分析语境' : '正在翻译' }}</strong>
             <small>{{ modeText }} · {{ seconds }} 秒</small>
@@ -42,21 +49,28 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { emitTo, type UnlistenFn } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Check, Copy, ExternalLink, Square, X } from 'lucide-vue-next'
+import { loadPreferences } from './preferences'
+import { Clipboard, AppWindow, PanelRightClose, EyeOff, Check, Copy, ExternalLink, Square, X } from 'lucide-vue-next'
 import type { Snapshot } from './capsule'
 import mark from './mark.svg?no-inline'
 
 const win = getCurrentWindow()
+const prefs = ref(loadPreferences())
+const menu = ref(false)
+const docked = ref(false)
+const hovering = ref(false)
+const diameter = computed(() => prefs.value.size+'px')
 const task = ref<Snapshot>({ state: 'idle' })
 const folded = ref(false)
 const copied = ref(false)
 const failed = ref(false)
 const now = ref(Date.now())
 const shape = computed(() => {
-  if (folded.value || task.value.state === 'idle') return 'ball'
+  if (menu.value) return 'menu'
+  if (folded.value || task.value.state === 'idle') return docked.value && !hovering.value ? 'edge' : 'ball'
   return task.value.state === 'working' || task.value.state === 'cancelled' ? 'pill' : 'card'
 })
-const portrait = computed(() => mark + (task.value.state === 'working' ? '#loop'
+const portrait = computed(() => mark + (!prefs.value.motion ? '#still' : task.value.state === 'working' ? '#loop'
   : task.value.state === 'done' && !folded.value ? '#done' : ''))
 const modeText = computed(() => {
   const t = task.value
@@ -74,14 +88,26 @@ let press: { x: number; y: number } | undefined
 let dragged = false
 const hold = () => window.clearTimeout(timer)
 const collapse = () => {
+  if (menu.value) { menu.value = false; schedule(); return }
   if (task.value.state !== 'working') folded.value = true
 }
 const schedule = () => {
   hold()
-  if (shape.value === 'card' || task.value.state === 'cancelled') {
-    timer = window.setTimeout(collapse, task.value.state === 'cancelled' ? 1600 : 6500)
+  if (menu.value || hovering.value) return
+  if ((shape.value === 'card' && prefs.value.delay) || task.value.state === 'cancelled') {
+    timer = window.setTimeout(collapse, task.value.state === 'cancelled' ? 1600 : prefs.value.delay * 1000)
   }
 }
+const enter = () => { hovering.value = true; hold() }
+const leave = () => {
+  hovering.value = false
+  if (menu.value) { hold(); timer = window.setTimeout(collapse, 600) }
+  else schedule()
+}
+const toggleMenu = () => { menu.value = !menu.value; schedule() }
+const dock = () => { menu.value = false; hovering.value = false; docked.value = true; collapse() }
+const unfold = () => { docked.value = false }
+const clipboard = () => { menu.value = false; schedule(); emitTo('main','translate-clipboard') }
 const hide = () => emitTo('main', 'capsule-hide')
 const beginDrag = (event: PointerEvent) => {
   dragged = false
@@ -93,6 +119,7 @@ const move = (event: PointerEvent) => {
   if (!press || !(event.buttons & 1) || Math.hypot(event.screenX - press.x, event.screenY - press.y) < 4) return
   press = undefined
   dragged = true
+  unfold()
   win.startDragging()
 }
 const openMain = async (event: MouseEvent) => {
@@ -110,9 +137,15 @@ const copy = async () => {
     timer = window.setTimeout(collapse, 1100)
   } catch { failed.value = true }
 }
-watch(shape, next => invoke('layout_capsule', { shape: next }))
+const layout = () => invoke('layout_capsule', { shape: shape.value, size: prefs.value.size })
+watch([shape,diameter],layout)
+const changed = (e:StorageEvent) => {
+  if (e.key === 'preferences') { prefs.value = loadPreferences(); schedule() }
+}
 onMounted(async () => {
+  window.addEventListener('storage', changed)
   listener = await win.listen<Snapshot>('task-state', ({ payload }) => {
+    menu.value = false
     task.value = payload
     folded.value = copied.value = failed.value = false
     window.clearInterval(clock)
@@ -122,18 +155,28 @@ onMounted(async () => {
     }
     schedule()
   })
-  await invoke('layout_capsule', { shape: shape.value })
+  await layout()
   await emitTo('main', 'capsule-ready')
 })
 onUnmounted(() => {
   hold()
   window.clearInterval(clock)
+  window.removeEventListener('storage',changed)
   listener?.()
 })
 </script>
 
 <style scoped>
-.shell { padding: 4px; height: 100%; }
+.shell { padding:4px; height:100%; display:flex; align-items:center; gap:8px; }
+.shell .capsule { flex:1; }
+.shell .ball,.shell .capsule.menu { height:v-bind(diameter); }
+.shell :is(.ball,.menu) .mascot { width:100%; height:100%; }
+.still *, .still *::after { animation:none!important; transition:none!important; }
+div.menu { width:168px; background:#fffaf3; padding:6px; border:1px solid #eee3d8; border-radius:16px; box-shadow:var(--shadow); }
+div.menu button { display:flex; width:100%; height:34px; gap:10px; justify-content:flex-start; }
+div.menu button:hover { color:var(--caramel); background:var(--tint); }
+.edge { width:100%; padding:0; height:90%; border-radius:10px; background:#f7c998; overflow:hidden; }
+.edge img { width:26px; }
 .capsule {
   height: 100%;
   color: #22202a;

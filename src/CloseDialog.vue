@@ -70,6 +70,7 @@ const open = async (settings: boolean) => {
   dialog.value?.showModal()
   dialog.value?.querySelector<HTMLInputElement>('input:checked')?.focus()
 }
+defineExpose({ settings: () => open(true) })
 const dismiss = () => {
   if (pending.value) return
   dialog.value?.close()
