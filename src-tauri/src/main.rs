@@ -89,5 +89,5 @@ fn main() {
             config::select_profile, config::save_project
         ])
         .run(tauri::generate_context!())
-        .expect("无法启动 DevTranslate");
+        .expect("无法启动译小卷 · CurlyLingo");
 }

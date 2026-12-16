@@ -1,22 +1,30 @@
-# DevTranslate
+# 译小卷 · CurlyLingo
 
-面向开发者的 Windows 中英翻译工具。粘贴 README、代码注释、Git 提交信息或报错，DevTranslate 会识别场景、保护代码格式，再通过你选择的 OpenAI 兼容接口翻译。
+译小卷（原名 DevTranslate）是面向开发者的 Windows 中英翻译工具。粘贴 README、代码注释、Git 提交信息或报错，译小卷会识别场景、保护代码格式，再通过你选择的 OpenAI 兼容接口翻译。
 
-[下载 Windows x64 安装包](https://github.com/sunshineBoy-code/DevTranslate/releases/download/v1.0.0/DevTranslate_1.0.0_x64-setup.exe) · [全部版本与校验文件](https://github.com/sunshineBoy-code/DevTranslate/releases) · [反馈问题](https://github.com/sunshineBoy-code/DevTranslate/issues) · [MIT 许可](LICENSE)
+[下载 Windows x64 安装包](https://github.com/sunshineBoy-code/CurlyLingo/releases/download/1.0.0/CurlyLingo_1.0.0_x64-setup.exe) · [全部版本与校验文件](https://github.com/sunshineBoy-code/CurlyLingo/releases) · [反馈问题](https://github.com/sunshineBoy-code/CurlyLingo/issues) · [MIT 许可](LICENSE)
 
-![DevTranslate 翻译 Markdown 文档，保留标题层级、行内代码和 TypeScript 代码块](docs/preview.png)
+![译小卷翻译 Markdown 文档，保留标题层级、行内代码和 TypeScript 代码块](docs/preview.png)
 
 *截图使用模拟接口，展示格式保护效果。实际译文取决于所选模型。*
 
 ## 安装与首次翻译
 
-1. 从 [Releases](https://github.com/sunshineBoy-code/DevTranslate/releases/latest) 下载以 `x64-setup.exe` 结尾的安装包，在 Windows x64 上运行。安装程序按当前用户安装。若缺少 Microsoft Edge WebView2 运行时，安装时需要联网下载。
+旧版安装包仍以 DevTranslate 命名。译小卷在 Windows 中有独立的安装项，沿用旧版的接口、凭据和术语表。卸载任一版本时，如需保留这些配置，请勿勾选删除应用数据。
+
+1. 从 [Releases](https://github.com/sunshineBoy-code/CurlyLingo/releases/latest) 下载以 `x64-setup.exe` 结尾的安装包，在 Windows x64 上运行。安装程序按当前用户安装。若缺少 Microsoft Edge WebView2 运行时，安装时需要联网下载。
 2. 打开「接口设置」，填写服务商提供的 Base URL 和 API Key。远程地址使用 HTTPS，例如 `https://api.openai.com/v1`，无需添加 `/models` 或 `/chat/completions`。
 3. 点击「拉取模型」，搜索并选择支持 Chat Completions 的对话模型。服务商未提供模型列表时，可以直接填写模型 ID。
 4. 点击「测试连接」，成功后选择「保存并使用」。测试会向所选接口发送一次简短请求，可能产生费用。
 5. 在左侧粘贴原文，按 **Ctrl + Enter** 翻译。点击「复制」取得译文，也可用中间的交换按钮反向翻译。
 
 应用不附带模型或 API Key。可以保存多组接口，在主窗口左下角切换。
+
+## 阅读与编辑
+
+默认界面为奶油浅色。点击标题栏的太阳或月亮图标可以切换浅色和深色，应用会在本机记住选择。
+
+翻译 Markdown 文档后，左右两栏会突出标题、行内代码和代码块。点击左侧原文可回到对应位置编辑，点击左下角的「源码」或「预览」可同时切换两栏。右上角的「复制」始终复制完整译文，保留 Markdown 标记。原文和译文合计超过 10 万字符时，应用直接显示源码，减少长文档的渲染开销。
 
 ## 如何翻译开发项目中的文本
 
@@ -61,8 +69,8 @@ fix(auth): prevent duplicate requests after refreshToken expires
 在配置好 MSVC 的 PowerShell 中运行以下命令。
 
 ```powershell
-git clone https://github.com/sunshineBoy-code/DevTranslate.git
-cd DevTranslate
+git clone https://github.com/sunshineBoy-code/CurlyLingo.git
+cd CurlyLingo
 rustup toolchain install stable-x86_64-pc-windows-msvc
 $env:RUSTUP_TOOLCHAIN = 'stable-x86_64-pc-windows-msvc'
 pnpm install --frozen-lockfile
@@ -72,14 +80,15 @@ pnpm tauri dev
 | 目标 | 在仓库根目录执行 |
 | --- | --- |
 | 前端类型检查与构建 | `pnpm build` |
+| Markdown 预览测试 | `node --experimental-strip-types --test tests/markdown.test.mjs` |
 | Rust 测试 | `cd src-tauri` 后执行 `cargo test --release --locked`，完成后返回仓库根目录 |
 | 单文件便携版 | `pnpm run package --target x86_64-pc-windows-msvc` |
 | Windows x64 安装包 | `pnpm run installer` |
 
-可执行文件位于 `src-tauri/target/x86_64-pc-windows-msvc/release/dev-translate.exe`，安装包位于同目录的 `bundle/nsis/`。首次构建安装包时，Tauri 会下载 NSIS 工具。
+可执行文件位于 `src-tauri/target/x86_64-pc-windows-msvc/release/curlylingo.exe`，安装包位于同目录的 `bundle/nsis/`。首次构建安装包时，Tauri 会下载 NSIS 工具。
 
 ## 贡献与许可
 
-欢迎通过 [Issues](https://github.com/sunshineBoy-code/DevTranslate/issues) 提交可复现的问题。请先移除 API Key 和私有项目内容。代码改动请从独立分支向 `main` 提交 Pull Request。
+欢迎通过 [Issues](https://github.com/sunshineBoy-code/CurlyLingo/issues) 提交可复现的问题。请先移除 API Key 和私有项目内容。代码改动请从独立分支向 `main` 提交 Pull Request。
 
-DevTranslate 使用 [MIT 许可证](LICENSE)。第三方组件的版权和许可信息见 [第三方声明](THIRD-PARTY-NOTICES.txt)。
+译小卷使用 [MIT 许可证](LICENSE)。第三方组件的版权和许可信息见 [第三方声明](THIRD-PARTY-NOTICES.txt)。
