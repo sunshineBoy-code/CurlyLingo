@@ -20,7 +20,7 @@
           {{ message }}
           <progress v-if="phase === 'downloading'" max="100" :value="percent || undefined" aria-label="下载进度"></progress>
         </div>
-        <p v-if="phase === 'ready' && !idle" class="hint">{{ busy ? '翻译完成后可安装。' : '重启会清空当前内容，请先复制需要保留的文本。' }}</p>
+        <p v-if="phase === 'ready' && !idle" class="hint">{{ busy ? '任务完成后可安装。' : '重启会清空当前内容，请先复制需要保留的文本。' }}</p>
       </div>
       <footer class="dialogFooter">
         <button class="outline cancel" :disabled="phase === 'installing'" @click="close">稍后</button>

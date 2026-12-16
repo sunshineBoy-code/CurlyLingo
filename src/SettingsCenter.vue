@@ -5,7 +5,7 @@
       <button v-for="(item,i) in pages" :key="item.name" :aria-pressed="page === i" @click="page = i">
         <component :is="item.icon" />{{ item.name }}
       </button>
-      <button class="return" @click="leave"><ArrowLeft />返回翻译</button>
+      <button class="return" @click="leave"><ArrowLeft />{{ dev ? '返回开发工具' : '返回翻译' }}</button>
     </nav>
     <section>
       <div class="scroll">
@@ -87,7 +87,7 @@ import { bindKeys, defaults, loadPreferences, shortcutText, type Preferences } f
 import type { Settings as Config, Tab } from './translate'
 import mark from './mark.svg?no-inline'
 
-defineProps<{ config: Config; night: boolean; enabled: boolean; warning: string }>()
+defineProps<{ config: Config; night: boolean; enabled: boolean; warning: string; dev: boolean }>()
 const emit = defineEmits<{ leave: []; saved: [prefs: Preferences, previous: Preferences, rebound: boolean]; toggle: []; theme: []; panel: [tab: Tab]; updates: []; closeSettings: [] }>()
 const pages = [
   {name:'通用设置', icon:Settings, hint:'调整外观与窗口行为，修改后立即生效。'},

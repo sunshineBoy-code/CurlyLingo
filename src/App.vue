@@ -2,7 +2,11 @@
   <div class="window" :class="{ night }">
     <header class="titlebar" data-tauri-drag-region>
       <div class="brand" data-tauri-drag-region>
-        <img :src="busy ? mark + '#loop' : mark" alt="" />{{ appName }}
+        <img :src="busy ? mark + '#loop' : mark" alt="译小卷" /><span>{{ appName }}</span>
+      </div>
+      <div v-if="!center" class="switcher" role="group" aria-label="工作区">
+        <button :disabled="busy" :aria-pressed="!dev" @click="dev = false">翻译</button>
+        <button :disabled="busy" :aria-pressed="dev" @click="dev = true">开发工具</button>
       </div>
       <button class="icon theme" :aria-label="night ? '切换到浅色模式' : '切换到深色模式'" @click="toggleTheme">
         <Moon v-if="night" /><Sun v-else />
@@ -10,7 +14,7 @@
       <button class="quiet capsuleToggle" :disabled="changing" :aria-pressed="enabled" @click="toggle">
         <Orbit />悬浮球
       </button>
-      <UpdatePanel ref="updates" :idle="!center && !busy && !panel && !choosingClose && !input && !output" :busy="busy" />
+      <UpdatePanel ref="updates" :idle="!center && !busy && !panel && !choosingClose && !input && !output && !tools?.dirty" :busy="busy" />
       <button v-if="!center" class="quiet settings" :disabled="busy" @click="center = true">
         <Settings2 /> 设置中心
       </button>
@@ -22,11 +26,15 @@
       <CloseDialog ref="closeDialog" :saved="cfg.closeAction" :busy="busy" @active="choosingClose = $event" @update="cfg = $event" />
     </header>
 
-    <SettingsCenter v-if="center" ref="settingsCenter" :config="cfg" :night="night" :enabled="enabled" :warning="warning"
+    <SettingsCenter v-if="center" ref="settingsCenter" :config="cfg" :night="night" :enabled="enabled" :warning="warning" :dev="dev"
       @theme="toggleTheme" @toggle="toggle" @panel="panel = $event" @updates="updates?.open()"
       @close-settings="closeDialog?.settings()" @leave="center = false" @saved="saved" />
     <main v-show="!center">
-      <div class="controls">
+      <div v-show="dev" class="toolArea">
+        <DeveloperTools ref="tools" :busy="busy" @submit="submit" @configure="panel = 'api'"
+          @message="status = $event" @reset="resetTask" />
+      </div>
+      <div v-show="!dev" class="controls">
         <div class="modes" aria-label="翻译模式" role="group">
           <button v-for="item in modes" :key="item.id" :aria-pressed="mode === item.id"
             :disabled="busy" @click="mode = item.id">
@@ -46,7 +54,7 @@
         </div>
       </div>
 
-      <div class="workspace">
+      <div v-show="!dev" class="workspace">
         <section class="editor">
           <div class="editTop">
             <label class="choice language" :class="{ disabled: naming || busy }">
@@ -134,9 +142,12 @@
           <div><strong>配置 AI 接口</strong><small>支持 OpenAI 兼容接口</small></div>
           <ChevronRight class="caret"/>
         </button>
-        <span class="meta" role="status">{{ status || (mode === 'deep' && !(hasInput && info?.protected) ? '深度翻译会请求两次 API' : '') }}</span>
+        <span class="meta" role="status">{{ status || (!dev && mode === 'deep' && !(hasInput && info?.protected) ? '深度翻译会请求两次 API' : '') }}</span>
         <button class="quiet prompt" @click="showPrompt"><FileCode2 />查看提示词</button>
-        <button v-if="busy" class="primary stop" @click="cancel"><Square />取消翻译</button>
+        <button v-if="busy" class="primary stop" @click="cancel"><Square />{{ dev ? '取消生成' : '取消翻译' }}</button>
+        <button v-else-if="dev" class="primary" @click="submit">
+          <component :is="tools?.icon" />{{ tools?.tool.action }}<kbd>Ctrl ↵</kbd>
+        </button>
         <button v-else class="primary translate" @click="submit">
           <Languages />{{ naming ? '生成命名' : '翻译' }}<kbd>Ctrl ↵</kbd>
         </button>
@@ -149,7 +160,7 @@
         <div class="body"><small>原文</small><pre>{{ detail?.source }}</pre><small>译文</small><pre>{{ detail?.output }}</pre></div>
       </article>
     </dialog>
-    <SettingsDialog v-if="panel" :tab="panel" :config="cfg" :info="info" :mode="mode"
+    <SettingsDialog v-if="panel" :tab="panel" :config="cfg" :info="info" :mode="mode" :tool-prompt="dev ? tools?.prompt : undefined"
       :readonly="busy" @update="cfg = $event" @close="panel = null" />
   </div>
 </template>
@@ -169,6 +180,7 @@ import { bindKeys, loadPreferences, type Preferences } from './preferences'
 import type { UnlistenFn } from '@tauri-apps/api/event'
 import CloseDialog from './CloseDialog.vue'
 import DocumentPreview from './DocumentPreview.vue'
+import DeveloperTools from './DeveloperTools.vue'
 import SettingsDialog from './SettingsDialog.vue'
 import UpdatePanel from './UpdatePanel.vue'
 import mark from './mark.svg?no-inline'
@@ -195,6 +207,8 @@ const choosingClose = ref(false)
 const editor = ref<HTMLTextAreaElement>()
 const mode = ref<Mode>(loadPreferences().mode)
 const center = ref(false)
+const dev = ref(false)
+const tools = ref<InstanceType<typeof DeveloperTools>>()
 const settingsCenter = ref<InstanceType<typeof SettingsCenter>>()
 const warning = ref('')
 const updates = ref<InstanceType<typeof UpdatePanel>>()
@@ -313,7 +327,7 @@ const analyze = () => {
   })
 }
 const showPrompt = async () => {
-  if (await analyze()) panel.value = 'prompt'
+  if (dev.value || await analyze()) panel.value = 'prompt'
 }
 
 watch(request, () => {
@@ -346,7 +360,10 @@ const chooseProfile = async (event: Event) => {
   try {
     cfg.value = await selectProfile(id)
     status.value = error.value = ''
-  } catch (e) { error.value = String(e) }
+  } catch (e) {
+    if (dev.value) status.value = String(e)
+    else error.value = String(e)
+  }
 }
 const paste = async () => {
   try {
@@ -369,9 +386,40 @@ const cancel = async () => {
   try { await invoke('cancel') } catch (e) { status.value = String(e) }
 }
 const { snapshot, enabled, changing, toggle } = useCapsule(cancel, message => { status.value = message })
+const resetTask = () => {
+  status.value = ''
+  if (snapshot.value.state !== 'idle') snapshot.value = { state: 'idle' }
+}
+watch(dev, resetTask)
+
+const generate = async () => {
+  const workspace = tools.value
+  if (!workspace?.ready()) return
+  if (!active.value) { panel.value = 'api'; return }
+  const start = Date.now()
+  const tool = workspace.tool.name
+  busy.value = true
+  status.value = ''
+  snapshot.value = { state: 'working', start, tool }
+  try {
+    const text = await workspace.generate()
+    const elapsed = Date.now() - start
+    status.value = '用时 ' + (elapsed / 1000).toFixed(1) + ' 秒'
+    snapshot.value = { state: 'done', text, elapsed, tool }
+  } catch (e) {
+    if (e === '已取消翻译') {
+      status.value = '已取消生成'
+      snapshot.value = { state: 'cancelled', text: status.value, tool }
+    } else {
+      workspace.error = String(e)
+      snapshot.value = { state: 'error', text: String(e), tool }
+    }
+  } finally { busy.value = false }
+}
 
 const submit = async () => {
   if (busy.value || panel.value) return
+  if (dev.value) return generate()
   if (!hasInput.value) {
     editor.value?.focus()
     status.value = '请先输入原文'
@@ -380,7 +428,7 @@ const submit = async () => {
   const start = Date.now()
   cancelled = false
   const stage = (step: Stage) => {
-    if (busy.value && snapshot.value.state === 'working' && snapshot.value.start === start && snapshot.value.stage !== step) {
+    if (busy.value && snapshot.value.state === 'working' && snapshot.value.stage && snapshot.value.start === start && snapshot.value.stage !== step) {
       snapshot.value = { ...snapshot.value, stage: step }
     }
   }
@@ -420,6 +468,15 @@ const submit = async () => {
 </script>
 
 <style scoped>
+.toolArea { display: contents; }
+.switcher { display: flex; margin-right: auto; border-radius: 12px; border: 1px solid var(--line); background: var(--control); }
+.switcher button { height: 34px; min-width: 94px; }
+.switcher button:hover { background: var(--hover); }
+.switcher button[aria-pressed=true] { color: var(--caramel); background: var(--tint); font-weight: 650; }
+@media (max-width: 940px) {
+  .switcher button { min-width: 58px; padding: 0 9px; font-size: 13px; }
+  .brand span { display: none; }
+}
 .fullText { width:min(760px,92vw); }
 .fullText pre { white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; font-family:inherit; font-size:16px; line-height:1.65; }
 .fullText small { color:var(--caramel); }

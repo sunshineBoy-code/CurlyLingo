@@ -1,4 +1,4 @@
-译小卷 · CurlyLingo 1.1.0 - Third-party notices
+译小卷 · CurlyLingo 1.2.0 - Third-party notices
 
 The CurlyLingo source code is distributed under the MIT License in LICENSE.
 Third-party components retain their own copyright and license terms.

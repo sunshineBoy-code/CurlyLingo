@@ -81,7 +81,11 @@
         </template>
 
         <template v-else>
-          <div v-if="info" class="preview">
+          <div v-if="toolPrompt" class="preview">
+            <pre>{{ toolPrompt }}</pre>
+            <p>开发工具会将完整输入发送至当前接口，不附加项目背景和术语表。</p>
+          </div>
+          <div v-else-if="info" class="preview">
             <div class="group"><span class="tag">{{ scenes[info.scene] }}</span><span class="tag">{{ languages[info.target] }}</span></div>
             <pre>{{ info.prompt }}</pre>
             <p v-if="mode === 'deep' && !info.protected">深度翻译先请求术语与语境建议，再将建议作为数据用于第二次请求。</p>
@@ -116,7 +120,7 @@ import {
 import { deleteProfile, languages, listModels, saveProfile, saveProject, scenes, testProfile } from './translate'
 import type { Info, Mode, Profile, Settings, Tab } from './translate'
 
-const props = defineProps<{ tab: Tab; config: Settings; info?: Info; mode: Mode; readonly: boolean }>()
+const props = defineProps<{ tab: Tab; config: Settings; info?: Info; toolPrompt?: string; mode: Mode; readonly: boolean }>()
 const emit = defineEmits<{ close: []; update: [value: Settings] }>()
 const titles = {
   api: { label: '接口设置', icon: Settings2 },
