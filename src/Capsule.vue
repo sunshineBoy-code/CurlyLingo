@@ -16,25 +16,25 @@
         </button>
         <template v-if="task.state === 'working' && !menu">
           <div class="activity">
-            <strong>{{ task.stage === 'analysis' ? '分析语境' : '正在翻译' }}</strong>
+            <strong>{{ task.tool || (task.stage === 'analysis' ? '分析语境' : '正在翻译') }}</strong>
             <small>{{ modeText }} · {{ seconds }} 秒</small>
           </div>
-          <button class="stopTask" aria-label="取消翻译" @click="emitTo('main', 'capsule-cancel', task.start)">
+          <button class="stopTask" aria-label="取消任务" @click="emitTo('main', 'capsule-cancel', task.start)">
             <Square fill="currentColor" />
           </button>
         </template>
         <template v-else-if="shape === 'card'">
-          <strong>{{ task.state === 'done' ? '翻译完成' : '翻译失败' }}</strong>
+          <strong v-if="task.state === 'done' || task.state === 'error'">{{ task.tool || '翻译' }}{{ task.state === 'done' ? '完成' : '失败' }}</strong>
           <small v-if="task.state === 'done'">{{ (task.elapsed / 1000).toFixed(1) }} 秒</small>
           <button class="icon dismiss" aria-label="收起悬浮球" @click="collapse"><X /></button>
         </template>
-        <strong v-else-if="shape === 'pill'">已取消翻译</strong>
+        <strong v-else-if="task.state === 'cancelled'">{{ task.text }}</strong>
       </div>
       <template v-if="shape === 'card' && (task.state === 'done' || task.state === 'error')">
         <p :class="{ failureText: task.state === 'error' }">{{ task.text }}</p>
         <div class="actions">
           <button v-if="task.state === 'done'" class="primary" @click="copy">
-            <Check v-if="copied" /><Copy v-else />{{ copied ? '已复制' : '复制译文' }}
+            <Check v-if="copied" /><Copy v-else />{{ copied ? '已复制' : task.tool ? '复制结果' : '复制译文' }}
           </button>
           <button class="quiet" @click="openMain">{{ task.state === 'error' ? '返回主窗口' : '查看全文' }}<ExternalLink /></button>
           <span v-if="failed" role="status">复制失败</span>
@@ -75,6 +75,7 @@ const portrait = computed(() => mark + (!prefs.value.motion ? '#still' : task.va
 const modeText = computed(() => {
   const t = task.value
   if (t.state !== 'working') return ''
+  if (t.tool) return '正在生成'
   if (t.mode === 'deep') return '深度翻译 ' + (t.stage === 'analysis' ? '1/2' : '2/2')
   return t.mode === 'smart' ? '智能翻译' : '普通翻译'
 })

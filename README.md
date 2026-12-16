@@ -2,7 +2,7 @@
 
 译小卷（原名 DevTranslate）是面向开发者的 Windows 中英翻译工具。粘贴 README、代码注释、Git 提交信息或报错，译小卷会识别场景、保护代码格式，再通过你选择的 OpenAI 兼容接口翻译。
 
-[下载 Windows x64 安装包](https://github.com/sunshineBoy-code/CurlyLingo/releases/download/1.1.0/CurlyLingo_1.1.0_x64-setup.exe) · [全部版本与校验文件](https://github.com/sunshineBoy-code/CurlyLingo/releases) · [反馈问题](https://github.com/sunshineBoy-code/CurlyLingo/issues) · [MIT 许可](LICENSE)
+[下载 Windows x64 安装包](https://github.com/sunshineBoy-code/CurlyLingo/releases/download/1.2.0/CurlyLingo_1.2.0_x64-setup.exe) · [全部版本与校验文件](https://github.com/sunshineBoy-code/CurlyLingo/releases) · [反馈问题](https://github.com/sunshineBoy-code/CurlyLingo/issues) · [MIT 许可](LICENSE)
 
 ![译小卷翻译 Markdown 文档，保留标题层级、行内代码和 TypeScript 代码块](docs/preview.png)
 
@@ -19,6 +19,19 @@
 5. 在左侧粘贴原文，按 **Ctrl + Enter** 翻译。点击「复制」取得译文，也可用中间的交换按钮反向翻译。
 
 应用不附带模型或 API Key。可以保存多组接口，在主窗口左下角切换。
+
+## 开发工具
+
+点击标题栏的「开发工具」，选择工具并粘贴内容，按 **Ctrl + Enter** 生成结果。四个工具共用左下角选中的 AI 接口，每次生成请求一次。可在提交前查看提示词，生成中可从主窗口或悬浮球取消。
+
+| 工具 | 用法 |
+|---|---|
+| 代码注释 | 检查自动识别的编程语言，必要时手动选择。模型返回注释和插入行号，应用在本地插入并高亮新增行。JavaScript 和 TypeScript 可选 JSDoc。请核对插入位置，尤其是跨行字符串和续行。 |
+| PR 描述 | 粘贴变更摘要、提交记录或 Git diff，可附测试结果。支持预览和查看源码，复制时保留 Markdown。 |
+| 报错解释 | 粘贴错误日志和相关代码，查看可能原因和排查建议。 |
+| 英文润色 | 可选友好、正式或简洁语气。右侧展示改动和中文说明，复制时只复制润色后的英文。 |
+
+切换工具时各自保留草稿，退出应用后清空。开发工具会把**完整输入**（包括代码）发送给当前接口，不附加项目背景和术语表。请先移除密钥、敏感代码和日志中的个人信息。
 
 ## 阅读与编辑
 

@@ -2,7 +2,7 @@
 interface Part { start: number; text: string; tone?: string }
 interface Block { start: number; kind: string; spaced: boolean; parts: Part[] }
 
-const partsFor = (text: string, start: number, code: boolean) => {
+export const partsFor = (text: string, start: number, code: boolean) => {
   const parts: Part[] = []
   const pattern = code
     ? /\b(?:const|let|var|function|async|await|return|export|import|from|class|if|else|new|def|fn|pub|type|interface)\b|\b[A-Za-z_$][\w$]*(?=\()/g

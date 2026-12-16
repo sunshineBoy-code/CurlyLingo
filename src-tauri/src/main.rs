@@ -67,15 +67,30 @@ fn cancel(window: tauri::WebviewWindow, state: tauri::State<'_, AppState>) {
 async fn translate(window: tauri::WebviewWindow, req: Request, app: tauri::AppHandle, state: tauri::State<'_, AppState>,
     on_stage: tauri::ipc::Channel<&'static str>) -> Result<Output, String> {
     let cfg = config::settings(app)?;
+    run_task(window.label(), &state, translation::run(req, cfg, &state.http, on_stage)).await
+}
+
+#[tauri::command]
+async fn generate(window: tauri::WebviewWindow, prompt: String, input: String,
+    app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> Result<String, String> {
+    if window.label() != "main" || input.trim().is_empty() { return Err("请在主窗口输入内容".into()); }
+    let cfg = config::settings(app)?;
+    let profile = cfg.current()?;
+    let key = profile.key("")?;
+    run_task(window.label(), &state, client::chat(&state.http, profile, &key, &prompt, &input)).await
+}
+
+async fn run_task<T>(owner: &str, state: &AppState,
+    work: impl std::future::Future<Output = Result<T, String>>) -> Result<T, String> {
     let (tx, rx) = oneshot::channel();
     {
         let mut active = state.cancel.lock().unwrap();
-        if active.is_some() { return Err("已有翻译正在进行".into()); }
-        *active = Some(Task { owner: window.label().into(), stop: Some(tx) });
+        if active.is_some() { return Err("已有任务正在进行".into()); }
+        *active = Some(Task { owner: owner.into(), stop: Some(tx) });
     }
     let result = tokio::select! {
         _ = rx => Err("已取消翻译".into()),
-        reply = translation::run(req, cfg, &state.http, on_stage) => reply,
+        reply = work => reply,
     };
     state.cancel.lock().unwrap().take();
     result
@@ -125,7 +140,7 @@ fn main() {
         })
         .manage(AppState { http: client::http(), cancel: Mutex::new(None) })
         .invoke_handler(tauri::generate_handler![
-            translate, cancel, translation::analyze, client::test_profile, client::list_models,
+            translate, generate, cancel, translation::analyze, client::test_profile, client::list_models,
             shortcuts::set_shortcuts, quick::open_quick, quick::quick_data, quick::replace_selection,
             capsule::set_capsule, capsule::layout_capsule,
             tray::show_main, tray::close_main, config::save_close_action,

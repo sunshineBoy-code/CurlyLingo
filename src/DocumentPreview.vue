@@ -10,8 +10,23 @@
 import { computed } from 'vue'
 import { previewBlocks } from './markdown'
 
-const props = defineProps<{ text: string }>()
-const blocks = computed(() => previewBlocks(props.text))
+const props = defineProps<{ text: string; readable?: boolean }>()
+const blocks = computed(() => {
+  const rows = previewBlocks(props.text)
+  if (props.readable) {
+    for (const row of rows) {
+      const first = row.parts[0]
+      if (first?.tone === 'marker') {
+        row.parts.shift()
+        if (row.parts[0]) row.parts[0].text = row.parts[0].text.trimStart()
+      } else if (row.kind === 'line' && first && !first.tone) {
+        first.text = first.text.replace(/^[-*] \[([ xX])\] /, (_, check) => check === ' ' ? '☐  ' : '☑  ')
+          .replace(/^[-*] /, '•  ')
+      }
+    }
+  }
+  return rows
+})
 </script>
 
 <style scoped>

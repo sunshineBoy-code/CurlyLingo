@@ -7,9 +7,10 @@ import type { Mode } from './translate'
 export type Stage = 'analysis' | 'translation'
 export type Snapshot =
   | { state: 'idle' }
-  | { state: 'working'; mode: Mode; stage: Stage; start: number }
-  | { state: 'done'; text: string; elapsed: number }
-  | { state: 'error' | 'cancelled'; text: string }
+  | { state: 'working'; mode: Mode; stage: Stage; start: number; tool?: never }
+  | { state: 'working'; tool: string; start: number; stage?: never; mode?: never }
+  | { state: 'done'; text: string; elapsed: number; tool?: string }
+  | { state: 'error' | 'cancelled'; text: string; tool?: string }
 
 export const useCapsule = (cancel: () => void, report: (message: string) => void) => {
   const snapshot = ref<Snapshot>({ state: 'idle' })

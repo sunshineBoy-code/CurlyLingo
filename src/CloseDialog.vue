@@ -18,11 +18,11 @@
             </label>
             <label>
               <input v-model="choice" type="radio" name="action" value="tray" />
-              <span>最小化到系统托盘<small>保留当前内容并继续翻译，单击托盘图标即可恢复。</small></span>
+              <span>最小化到系统托盘<small>保留当前内容并继续任务，单击托盘图标即可恢复。</small></span>
             </label>
             <label>
               <input v-model="choice" type="radio" name="action" value="exit" />
-              <span>退出程序<small>{{ busy ? '正在翻译，退出会中断当前任务。' : '关闭主窗口和悬浮球，不保留原文与译文。' }}</small></span>
+              <span>退出程序<small>{{ busy ? '退出会中断当前任务。' : '关闭主窗口和悬浮球，不保留编辑内容。' }}</small></span>
             </label>
           </div>
           <label v-if="!editing" class="remember">
