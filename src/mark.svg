@@ -1,10 +1,144 @@
-<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <defs><linearGradient id="a" x2="1" y2="1">
-    <stop stop-color="#557AFC"/><stop offset="1" stop-color="#3345D9"/>
-  </linearGradient></defs>
-  <rect width="64" height="64" rx="17" fill="url(#a)"/>
-  <g stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round">
-    <path d="m21.5 22-11 10 11 10m21-20 11 10-11 10" stroke="white"/>
-    <path d="M37 15 27 49" stroke="#9FF5EE"/>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" id="loop" width="512" height="512" viewBox="-3 -3 166 166" fill="none" role="img" aria-label="译小卷 · CurlyLingo">
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      svg:target { --repeat: infinite }
+      .teddy-head, .teddy-ear, .teddy-curls, .teddy-eyes, .teddy-smile, .teddy-tongue,
+      .teddy-bubble, .teddy-code, .teddy-check {
+        animation: 3.6s cubic-bezier(.42,0,.21,1) var(--repeat, 1);
+      }
+      .teddy-head { transform-origin: 76px 89px; animation-name: teddy-tilt }
+      .teddy-ear { transform-origin: 34px 54px; animation-name: teddy-swing }
+      .teddy-far { animation-delay: -.08s }
+      .teddy-curls { transform-origin: 76px 54px; animation-name: teddy-bounce }
+      .teddy-eyes { transform-origin: 76px 78px; animation-name: teddy-blink }
+      .teddy-smile { transform-origin: 76px 78px; animation-name: teddy-smile }
+      .teddy-tongue { transform-origin: 76px 106px; animation-name: teddy-pant }
+      .teddy-bubble { transform-origin: 119px 143px; animation-name: teddy-pop }
+      .teddy-code, .teddy-check { transform-origin: 128px 122px }
+      .teddy-code { animation-name: teddy-code }
+      .teddy-check { animation-name: teddy-check }
+      @keyframes teddy-tilt {
+        0%, 8%, 89%, 100% { transform: none }
+        18%, 34% { transform: translateY(1px) rotate(8deg) }
+        42% { transform: translateY(5px) scale(1.01,.96) }
+        51% { transform: translateY(-6px) rotate(-6deg) }
+        60% { transform: translateY(1px) rotate(-3deg) }
+        70% { transform: translateY(-2px) rotate(-4deg) }
+        81% { transform: rotate(1deg) }
+      }
+      @keyframes teddy-swing {
+        0%, 8%, 33%, 84%, 100% { transform: none }
+        19% { transform: rotate(-6deg) }
+        42%, 61% { transform: rotate(-4deg) }
+        52% { transform: rotate(7deg) }
+        71% { transform: rotate(4deg) }
+      }
+      @keyframes teddy-bounce {
+        0%, 35%, 73%, 100% { transform: none }
+        44%, 63% { transform: scale(1.03,.9) }
+        54% { transform: scale(.98,1.065) }
+      }
+      @keyframes teddy-blink {
+        0%, 8%, 16%, 37%, 81%, 100% { transform: none; opacity: 1 }
+        12%, 42%, 75% { transform: scaleY(.12); opacity: 1 }
+        42.1%, 74.9% { transform: scaleY(.12); opacity: 0 }
+      }
+      @keyframes teddy-smile {
+        0%, 42%, 75%, 100% { transform: scaleY(.15); opacity: 0 }
+        42.1%, 74.9% { transform: scaleY(.15); opacity: 1 }
+        47%, 70% { transform: none; opacity: 1 }
+      }
+      @keyframes teddy-pant {
+        0%, 8%, 89%, 100% { transform: none }
+        18%, 38% { transform: scale(.9,.4) }
+        51%, 70% { transform: rotate(6deg) scale(1.03,1.17) }
+        60%, 80% { transform: scale(.96,.8) }
+      }
+      @keyframes teddy-pop {
+        0%, 35%, 64%, 73%, 89%, 100% { transform: none }
+        44% { transform: scale(.8) rotate(7deg) }
+        53% { transform: scale(1.07) rotate(-5deg) }
+        79% { transform: scale(.9) }
+      }
+      @keyframes teddy-code {
+        0%, 36%, 88%, 100% { transform: none; opacity: 1 }
+        45%, 77% { transform: scale(.3); opacity: 0 }
+      }
+      @keyframes teddy-check {
+        0%, 44%, 80%, 100% { stroke-dashoffset: 1; opacity: 0 }
+        45% { stroke-dashoffset: 1; opacity: 1 }
+        56%, 74% { stroke-dashoffset: 0; opacity: 1 }
+      }
+    }
+  </style>
+  <defs>
+    <linearGradient id="teddy-caramel" x1=".38" y1="0" x2=".54" y2="1">
+      <stop stop-color="#FFC578"/><stop offset=".52" stop-color="#ED9146"/><stop offset="1" stop-color="#C25B2B"/>
+    </linearGradient>
+    <linearGradient id="teddy-coat" x1=".55" y1="0" x2=".45" y2="1">
+      <stop stop-color="#AF4C21"/><stop offset=".42" stop-color="#EF9248"/><stop offset="1" stop-color="#CC632F"/>
+    </linearGradient>
+    <linearGradient id="teddy-cocoa" x1=".32" y1="0" x2=".58" y2="1">
+      <stop stop-color="#D47534"/><stop offset=".55" stop-color="#AA4621"/><stop offset="1" stop-color="#713027"/>
+    </linearGradient>
+    <linearGradient id="teddy-vanilla" x2="0" y2="1">
+      <stop stop-color="#FFF0C8"/><stop offset="1" stop-color="#FFD19A"/>
+    </linearGradient>
+    <linearGradient id="teddy-ink" x1=".4" y1="0" x2=".6" y2="1">
+      <stop stop-color="#573536"/><stop offset="1" stop-color="#231322"/>
+    </linearGradient>
+    <linearGradient id="teddy-blue" x1=".24" y1="0" x2=".73" y2="1">
+      <stop stop-color="#729CFF"/><stop offset=".51" stop-color="#4266F5"/><stop offset="1" stop-color="#3635CF"/>
+    </linearGradient>
+    <g id="teddy-flop">
+      <path d="M46 46C33 36 15 45 15 61C6 66 4 77 9 86C1 99 10 115 22 115C27 126 44 124 49 112L51 64Z" fill="url(#teddy-cocoa)"/>
+      <path d="M14 81Q12 72 21 66M15 99Q16 106 22 107" stroke="#FFB566" stroke-width="4" stroke-linecap="round" opacity=".43"/>
+    </g>
+    <path id="teddy-face" d="M76 34C110 34 131 53 129 80C138 89 136 103 128 110C128 124 117 132 104 131C95 144 57 144 48 131C35 132 24 124 24 110C16 103 14 89 23 80C21 53 42 34 76 34Z"/>
+    <path id="teddy-fringe" d="M23 63C13 56 17 40 29 36C30 24 42 17 53 20C60 6 83 4 94 16C109 11 122 21 123 34C138 38 140 57 129 63C121 68 112 65 108 59C99 66 86 64 81 56C74 66 58 68 50 60C43 69 30 69 23 63Z"/>
+    <g id="teddy-pupil">
+      <ellipse cx="51" cy="78" rx="9.5" ry="11" fill="url(#teddy-ink)"/>
+      <circle cx="48.5" cy="74.7" r="3.2" fill="#FFF"/>
+      <circle cx="54" cy="83" r="1.5" fill="#BC7769"/>
+    </g>
+    <path id="teddy-chat" d="M119 100H137Q157 100 157 120V124Q157 144 137 144H130L115 153Q110 156 111 150L112 143Q99 139 99 124V120Q99 100 119 100Z"/>
+  </defs>
+  <g class="teddy-head">
+    <g class="teddy-ear"><use xlink:href="#teddy-flop"/></g>
+    <g transform="translate(152 0) scale(-1 1)"><g class="teddy-ear teddy-far"><use xlink:href="#teddy-flop"/></g></g>
+    <use xlink:href="#teddy-face" transform="translate(0 3)" fill="#A54825"/>
+    <use xlink:href="#teddy-face" fill="url(#teddy-coat)"/>
+    <g class="teddy-curls">
+      <use xlink:href="#teddy-fringe" transform="translate(0 3)" fill="#B65929" opacity=".48"/>
+      <use xlink:href="#teddy-fringe" fill="url(#teddy-caramel)"/>
+      <path d="M35 40Q37 27 52 28M61 24Q69 12 83 18" stroke="#FFE3A3" stroke-linecap="round" stroke-width="5" opacity=".74"/>
+      <path d="M65 41C64 30 86 30 82 43C81 47 75 48 73 45" stroke="#E78A3E" stroke-width="4.5" stroke-linecap="round"/>
+    </g>
+    <g class="teddy-eyes">
+      <use xlink:href="#teddy-pupil"/><use xlink:href="#teddy-pupil" x="50"/>
+    </g>
+    <path class="teddy-smile" opacity="0" d="M45 71L56 78L45 85M107 71L96 78L107 85" stroke="#311C27" stroke-width="6.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M32 95L41 96M111 96L120 95" stroke="#FD7461" stroke-width="7" stroke-linecap="round"/>
+    <path d="M76 85C99 85 110 106 101 120C97 126 89 130 76 130C63 130 55 126 51 120C42 106 53 85 76 85Z" fill="url(#teddy-vanilla)"/>
+    <g class="teddy-tongue">
+      <path d="M62 108L76 104L90 108C87 125 65 125 62 108Z" fill="#41202A"/>
+      <path d="M68 109Q76 106 84 109V117C84 129 68 129 68 117Z" fill="#FF6578"/>
+      <path d="M76 109V115" stroke="#D63855" stroke-width="2.6" stroke-linecap="round"/>
+    </g>
+    <path d="M58 105C61 111 70 111 76 104C82 111 91 111 94 105M76 104V100" stroke="#371E23" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M64 95C64 86 88 86 88 95C88 100 80 104 76 104C72 104 64 100 64 95Z" fill="url(#teddy-ink)"/>
+    <path d="M70 94Q73 92 77 93" stroke="#FFDAB4" stroke-opacity=".62" stroke-width="2.6" stroke-linecap="round"/>
+  </g>
+  <g class="teddy-bubble">
+    <use xlink:href="#teddy-chat" transform="translate(0 2.5)" fill="#2A30AE"/>
+    <use xlink:href="#teddy-chat" fill="url(#teddy-blue)"/>
+    <path d="M104 114Q107 103 121 103H136" stroke="#fff" stroke-opacity=".36" stroke-width="2.5" stroke-linecap="round"/>
+    <g stroke-linecap="round" stroke-linejoin="round">
+      <g class="teddy-code" stroke-width="4.5">
+        <path d="M116 115L109 122L116 129M140 115L147 122L140 129" stroke="white"/>
+        <path d="M132 111L124 133" stroke="#93FFE5"/>
+      </g>
+      <path class="teddy-check" d="M115 122L124 131L142 113" stroke="#A3FFDF" stroke-width="6.5" pathLength="1" stroke-dasharray="1" opacity="0"/>
+    </g>
   </g>
 </svg>

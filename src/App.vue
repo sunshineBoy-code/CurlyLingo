@@ -1,9 +1,12 @@
 <template>
-  <div class="window">
+  <div class="window" :class="{ night }">
     <header class="titlebar" data-tauri-drag-region>
       <div class="brand" data-tauri-drag-region>
-        <img src="./mark.svg" alt="" />DevTranslate
+        <img :src="busy ? mark + '#loop' : mark" alt="" />{{ appName }}
       </div>
+      <button class="icon theme" :aria-label="night ? '切换到浅色模式' : '切换到深色模式'" @click="toggleTheme">
+        <Moon v-if="night" /><Sun v-else />
+      </button>
       <button class="quiet settings" :disabled="busy" @click="panel = 'api'">
         <Settings2 /> 接口设置
       </button>
@@ -25,7 +28,7 @@
         </div>
         <div class="group">
           <label class="choice scene" :class="{ disabled: busy }">
-            <ScanLine /><span>场景</span>{{ scenes[scene] }}<ChevronDown class="caret" />
+            <ScanLine />{{ scenes[scene] }}<ChevronDown class="caret" />
             <select v-model="scene" aria-label="翻译场景" :disabled="busy">
               <option v-for="(label, id) in scenes" :key="id" :value="id">{{ label }}</option>
             </select>
@@ -54,12 +57,18 @@
             <button v-if="input" class="quiet" :disabled="busy" aria-label="清空原文" @click="clear"><Trash2 />清空</button>
             <button v-else class="quiet" :disabled="busy" @click="paste"><ClipboardPaste />粘贴</button>
           </div>
-          <textarea ref="editor" v-model="input" aria-label="原文" :readonly="busy"
+          <DocumentPreview v-if="formatted" :text="input" aria-label="原文预览，按回车编辑" tabindex="0"
+            @click="editPreview" @keydown.enter.exact.prevent="editSource()" @keydown.ctrl.enter.prevent="submit" />
+          <textarea v-show="!formatted" ref="editor" v-model="input" aria-label="原文" :readonly="busy"
             :placeholder="naming ? '描述用途，例如「获取当前用户权限」' : '输入或粘贴要翻译的内容…'"
             spellcheck="false" @keydown.ctrl.enter.prevent="submit"></textarea>
           <div class="editBottom">
-            <span v-if="hasInput && info" class="detected"><ScanLine />{{ scenes[info.scene] }}</span>
+            <span v-if="hasInput && info"><ScanLine v-if="!canPreview" />{{ scenes[info.scene] }}</span>
             <span v-else>原文</span>
+            <button v-if="canPreview" class="quiet viewToggle" :aria-label="formatted ? '查看 Markdown 源码' : '预览 Markdown 排版'"
+              @click="togglePreview">
+              <CodeXml v-if="formatted" /><Eye v-else />{{ formatted ? '源码' : '预览' }}
+            </button>
             <span>{{ input.length.toLocaleString() }} 字符</span>
           </div>
         </section>
@@ -79,7 +88,8 @@
               <Check v-if="copied" /><Copy v-else />{{ copied ? '已复制' : '复制' }}
             </button>
           </div>
-          <textarea v-if="output" :value="output" readonly aria-label="译文" spellcheck="false"></textarea>
+          <DocumentPreview v-if="formatted" :text="output" aria-label="译文预览" tabindex="0" />
+          <textarea v-else-if="output" :value="output" readonly aria-label="译文" spellcheck="false"></textarea>
           <div v-else class="empty" role="status">
             <template v-if="busy">
               <LoaderCircle class="spin" />
@@ -91,7 +101,7 @@
               <button class="link" @click="panel = 'api'">检查接口设置</button>
             </template>
             <template v-else>
-              <img src="./translation.svg" alt="" />
+              <img :src="mark" alt="" />
               <span>{{ naming ? '命名建议将在这里显示' : '译文将在这里显示' }}</span>
             </template>
           </div>
@@ -105,7 +115,7 @@
       <footer>
         <label v-if="active" class="choice profile" :class="{ disabled: busy }">
           <span class="plug"><Cpu /></span>
-          <div><strong>{{ active.name }}</strong><small>{{ active.model }}</small></div>
+          <div><strong>{{ active.name }}</strong><small v-if="active.name !== active.model">{{ active.model }}</small></div>
           <ChevronDown class="caret" />
           <select :value="active.id" :disabled="busy" aria-label="当前接口" @change="chooseProfile">
             <option v-for="p in cfg.profiles" :key="p.id" :value="p.id">{{ p.name }} · {{ p.model }}</option>
@@ -132,18 +142,26 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   ArrowLeftRight, BookOpen, Cable, Check, ChevronDown, ChevronRight, CircleAlert, ClipboardPaste,
-  Copy, Cpu, FileCode2, Languages, Layers3, LoaderCircle, Minus, ScanLine, Settings2, ShieldCheck,
-  Sparkles, Square, Trash2, X, Zap,
+  CodeXml, Copy, Cpu, Eye, FileCode2, Languages, Layers3, LoaderCircle, Minus, Moon, ScanLine, Settings2,
+  ShieldCheck, Sparkles, Square, Sun, Trash2, X, Zap,
 } from 'lucide-vue-next'
+import DocumentPreview from './DocumentPreview.vue'
 import SettingsDialog from './SettingsDialog.vue'
+import mark from './mark.svg?no-inline'
 import { fetchSettings, languages, scenes, selectProfile } from './translate'
 import type { Info, Language, Mode, Result, Scene, Settings, Tab } from './translate'
 
+const appName = document.title
+const night = ref(localStorage.getItem('theme') === 'night')
+const toggleTheme = () => {
+  night.value = !night.value
+  localStorage.setItem('theme', night.value ? 'night' : 'cream')
+}
 const win = getCurrentWindow()
 const maximized = ref(false)
 const modes = [
@@ -169,6 +187,28 @@ const busy = ref(false)
 const error = ref('')
 const status = ref('')
 const copied = ref(false)
+const raw = ref(false)
+// Keep very large files in the native textareas, without building a DOM node for each token.
+const canPreview = computed(() => !!output.value && info.value?.scene === 'docs'
+  && input.value.length + output.value.length <= 100_000)
+const formatted = computed(() => canPreview.value && !raw.value)
+
+const editSource = async (offset?: number) => {
+  raw.value = true
+  await nextTick()
+  if (offset !== undefined) editor.value?.setSelectionRange(offset, offset)
+  editor.value?.focus()
+}
+const togglePreview = () => {
+  if (formatted.value) return editSource()
+  raw.value = false
+}
+const editPreview = () => {
+  const selection = window.getSelection()
+  if (!selection?.isCollapsed) return
+  const start = selection.anchorNode?.parentElement?.dataset.start
+  editSource(start === undefined ? undefined : Number(start) + selection.anchorOffset)
+}
 
 const request = computed(() => ({
   text: input.value, mode: mode.value, scene: scene.value,
@@ -218,6 +258,7 @@ const showPrompt = async () => {
 
 watch(request, () => {
   error.value = status.value = output.value = ''
+  raw.value = false
   copied.value = false
   window.clearTimeout(previewTimer)
   preview = undefined
@@ -226,7 +267,11 @@ watch(request, () => {
 })
 
 const chooseTarget = (language: Language) => { sourceLang.value = opposite(language) }
-const clear = () => { input.value = ''; editor.value?.focus() }
+const clear = async () => {
+  input.value = ''
+  await nextTick()
+  editor.value?.focus()
+}
 const swap = () => {
   const from = target.value
   if (output.value) input.value = output.value

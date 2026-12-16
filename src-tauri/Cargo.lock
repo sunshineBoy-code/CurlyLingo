@@ -405,6 +405,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "curlylingo"
+version = "1.0.0"
+dependencies = [
+ "pulldown-cmark",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tokio",
+ "webview2-com",
+ "windows-core",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "darling"
 version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -463,23 +480,6 @@ dependencies = [
  "quote",
  "rustc_version",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "dev-translate"
-version = "1.0.0"
-dependencies = [
- "pulldown-cmark",
- "regex",
- "reqwest",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tokio",
- "webview2-com",
- "windows-core",
- "windows-sys 0.61.2",
 ]
 
 [[package]]

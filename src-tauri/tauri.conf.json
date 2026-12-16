@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "DevTranslate",
+  "productName": "译小卷 · CurlyLingo",
   "version": "1.0.0",
   "identifier": "app.devtranslate.desktop",
   "build": {
@@ -11,10 +11,10 @@
   },
   "app": {
     "windows": [{
-      "title": "DevTranslate",
+      "title": "译小卷 · CurlyLingo",
       "width": 1120, "height": 730, "minWidth": 680, "minHeight": 540,
       "center": true, "decorations": false,
-      "backgroundColor": "#F6F7FA"
+      "backgroundColor": "#FBF8F3"
     }],
     "security": {
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'"
@@ -25,7 +25,7 @@
     "targets": ["nsis"],
     "icon": ["icons/icon.ico"],
     "publisher": "sunshineBoy-code",
-    "homepage": "https://github.com/sunshineBoy-code/DevTranslate",
+    "homepage": "https://github.com/sunshineBoy-code/CurlyLingo",
     "category": "DeveloperTool",
     "licenseFile": "../LICENSE",
     "resources": {

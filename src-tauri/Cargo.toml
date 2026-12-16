@@ -1,9 +1,9 @@
 [package]
-name = "dev-translate"
+name = "curlylingo"
 version = "1.0.0"
 edition = "2021"
 license = "MIT"
-repository = "https://github.com/sunshineBoy-code/DevTranslate"
+repository = "https://github.com/sunshineBoy-code/CurlyLingo"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
