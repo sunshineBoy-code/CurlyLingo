@@ -1,0 +1,28 @@
+<svg width="192" height="138" viewBox="0 0 192 138" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="indigo" x1="0" y1="0" x2="0.9" y2="1">
+      <stop stop-color="#91b4ff"/><stop offset="1" stop-color="#556eef"/>
+    </linearGradient>
+    <linearGradient id="white" x1=".2" y1="0" x2="1" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#eff4ff"/>
+    </linearGradient>
+    <filter id="shadow" x="-50%" y="-50%" width="200%" height="220%">
+      <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#3a5fc6" flood-opacity=".14"/>
+    </filter>
+  </defs>
+  <ellipse cx="95" cy="70" rx="86" ry="33" transform="rotate(-20 95 70)" stroke="#d7e2fb" stroke-dasharray="3 5"/>
+  <circle cx="30" cy="105" r="3" fill="#b4d5ff"/><circle cx="157" cy="31" r="2.7" fill="#9fe1df"/>
+  <path d="M124 9q1 10 10 10-9 0-10 10-1-10-10-10 9 0 10-10" fill="#a3b7ff"/>
+  <path d="M22 51q1 7 7 7-6 1-7 7-1-6-7-7 6 0 7-7" fill="#96e1d8"/>
+  <path d="M165 77q1 9 8 9-7 1-8 8-1-7-8-8 7 0 8-9" fill="#aec5ff"/>
+  <g filter="url(#shadow)">
+    <g transform="rotate(-12 74 58)">
+      <rect x="43" y="27" width="64" height="64" rx="16" fill="url(#indigo)"/>
+      <path d="M58 49h34M74 41l2 4m8 5c-3 13-12 22-25 26m6-22c6 13 13 17 25 22" stroke="white" stroke-width="4" stroke-linecap="round"/>
+    </g>
+    <g transform="rotate(10 118 83)">
+      <rect x="85" y="50" width="64" height="64" rx="16" fill="url(#white)" stroke="#d7e2ff" stroke-width="1.5"/>
+      <path d="m103 98 13-34h2l13 34m-22-11h16" stroke="#647ef3" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg>

@@ -1,0 +1,144 @@
+use crate::vault;
+use serde::{Deserialize, Serialize};
+use std::{fs, io::ErrorKind, path::PathBuf, time::{SystemTime, UNIX_EPOCH}};
+use tauri::{AppHandle, Manager};
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Profile {
+    pub id: String,
+    name: String,
+    pub base_url: String,
+    pub model: String,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+pub struct Settings {
+    profiles: Vec<Profile>,
+    active: String,
+    pub context: String,
+    pub terms: Vec<[String; 2]>,
+}
+
+fn path(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path().app_config_dir().map(|p| p.join("settings.json"))
+        .map_err(|_| "无法定位用户配置目录".into())
+}
+
+#[tauri::command]
+pub fn settings(app: AppHandle) -> Result<Settings, String> {
+    match fs::read(path(&app)?) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "配置文件损坏，请检查 settings.json".into()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Settings::default()),
+        Err(_) => Err("无法读取配置文件".into()),
+    }
+}
+
+impl Settings {
+    fn save(&self, app: &AppHandle) -> Result<(), String> {
+        let file = path(app)?;
+        let tmp = file.with_extension("tmp");
+        let data = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        fs::create_dir_all(file.parent().unwrap())
+            .and_then(|_| fs::write(&tmp, data))
+            .and_then(|_| fs::rename(tmp, file))
+            .map_err(|_| "配置保存失败，请检查目录写入权限".into())
+    }
+
+    pub fn current(&self) -> Result<&Profile, String> {
+        self.profiles.iter().find(|p| p.id == self.active).ok_or_else(|| "请先配置 API 接口".into())
+    }
+}
+
+impl Profile {
+    pub fn validate_endpoint(&mut self) -> Result<(), String> {
+        self.base_url = self.base_url.trim().trim_end_matches('/').into();
+        let url = reqwest::Url::parse(&self.base_url).map_err(|_| "请填写完整的 Base URL")?;
+        let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+        if !(url.scheme() == "https" || (local && url.scheme() == "http"))
+            || url.host_str().is_none() || !url.username().is_empty() || url.password().is_some()
+            || url.query().is_some() || url.fragment().is_some() {
+            return Err("请使用 HTTPS 地址，不含账号、查询参数或片段".into());
+        }
+        if self.base_url.ends_with("/chat/completions") {
+            return Err("Base URL 请去掉末尾的 /chat/completions".into());
+        }
+        Ok(())
+    }
+
+    pub fn validate(&mut self) -> Result<(), String> {
+        self.validate_endpoint()?;
+        self.model = self.model.trim().into();
+        self.name = self.name.trim().into();
+        if self.model.is_empty() {
+            return Err("请填写模型名称".into());
+        }
+        if self.name.is_empty() { self.name.clone_from(&self.model); }
+        Ok(())
+    }
+
+    pub fn key(&self, input: &str) -> Result<String, String> {
+        let key = input.trim();
+        if !key.is_empty() { return Ok(key.into()); }
+        vault::read(&self.id, &self.base_url)?.ok_or_else(|| "请填写 API Key，地址变更后需重新输入".into())
+    }
+}
+
+#[tauri::command]
+pub fn save_profile(app: AppHandle, mut profile: Profile, key: String) -> Result<Settings, String> {
+    let mut cfg = settings(app.clone())?;
+    profile.validate()?;
+    let previous = if profile.id.is_empty() {
+        profile.id = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos().to_string();
+        None
+    } else {
+        Some(cfg.profiles.iter().position(|p| p.id == profile.id).ok_or("接口不存在")?)
+    };
+    let secret = profile.key(&key)?;
+    if !key.trim().is_empty() {
+        vault::write(&profile.id, &profile.base_url, &secret)?;
+    }
+    cfg.active.clone_from(&profile.id);
+    let old = if let Some(index) = previous {
+        Some(std::mem::replace(&mut cfg.profiles[index], profile))
+    } else {
+        cfg.profiles.push(profile);
+        None
+    };
+    cfg.save(&app)?;
+    if let Some(old) = old {
+        if old.base_url != cfg.current()?.base_url { vault::remove(&old.id, &old.base_url)?; }
+    }
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn select_profile(app: AppHandle, id: String) -> Result<Settings, String> {
+    let mut cfg = settings(app.clone())?;
+    cfg.active = id;
+    cfg.current()?;
+    cfg.save(&app)?;
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn delete_profile(app: AppHandle, id: String) -> Result<Settings, String> {
+    let mut cfg = settings(app.clone())?;
+    let i = cfg.profiles.iter().position(|p| p.id == id).ok_or("接口不存在")?;
+    let old = cfg.profiles.remove(i);
+    if cfg.active == id {
+        cfg.active = cfg.profiles.first().map(|p| p.id.clone()).unwrap_or_default();
+    }
+    cfg.save(&app)?;
+    vault::remove(&old.id, &old.base_url)?;
+    Ok(cfg)
+}
+
+#[tauri::command]
+pub fn save_project(app: AppHandle, context: String, terms: Vec<[String; 2]>) -> Result<Settings, String> {
+    let mut cfg = settings(app.clone())?;
+    cfg.context = context.trim().into();
+    cfg.terms = terms;
+    cfg.save(&app)?;
+    Ok(cfg)
+}

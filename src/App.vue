@@ -1,0 +1,295 @@
+<template>
+  <div class="window">
+    <header class="titlebar" data-tauri-drag-region>
+      <div class="brand" data-tauri-drag-region>
+        <img src="./mark.svg" alt="" />DevTranslate
+      </div>
+      <button class="quiet settings" :disabled="busy" @click="panel = 'api'">
+        <Settings2 /> 接口设置
+      </button>
+      <span class="divider"></span>
+      <button class="windowButton" aria-label="最小化" @click="win.minimize()"><Minus /></button>
+      <button class="windowButton" aria-label="最大化或还原" @click="win.toggleMaximize()">
+        <Copy v-if="maximized" /><Square v-else />
+      </button>
+      <button class="windowButton close" aria-label="关闭" @click="win.close()"><X /></button>
+    </header>
+
+    <main>
+      <div class="controls">
+        <div class="modes" aria-label="翻译模式" role="group">
+          <button v-for="item in modes" :key="item.id" :aria-pressed="mode === item.id"
+            :disabled="busy" @click="mode = item.id">
+            <component :is="item.icon" />{{ item.name }}
+          </button>
+        </div>
+        <div class="group">
+          <label class="choice scene" :class="{ disabled: busy }">
+            <ScanLine /><span>场景</span>{{ scenes[scene] }}<ChevronDown class="caret" />
+            <select v-model="scene" aria-label="翻译场景" :disabled="busy">
+              <option v-for="(label, id) in scenes" :key="id" :value="id">{{ label }}</option>
+            </select>
+          </label>
+          <button class="outline project" :disabled="busy" @click="panel = 'project'">
+            <BookOpen /> 项目术语 <b v-if="cfg.terms.length">{{ cfg.terms.length }}</b>
+          </button>
+        </div>
+      </div>
+
+      <div class="workspace">
+        <section class="editor">
+          <div class="editTop">
+            <label class="choice language" :class="{ disabled: naming || busy }">
+              {{ sourceLang === 'auto' ? '自动检测' : languages[sourceLang] }}
+              <ChevronDown class="caret" />
+              <select v-model="sourceLang" aria-label="源语言" :disabled="busy || naming">
+                <option value="auto">自动检测</option>
+                <option value="zh">简体中文</option>
+                <option value="en">英语</option>
+              </select>
+            </label>
+            <span v-if="hasInput && !naming && sourceLang === 'auto' && info && !info.protected" class="tag">
+              {{ languages[opposite(info.target)] }}
+            </span>
+            <button v-if="input" class="quiet" :disabled="busy" aria-label="清空原文" @click="clear"><Trash2 />清空</button>
+            <button v-else class="quiet" :disabled="busy" @click="paste"><ClipboardPaste />粘贴</button>
+          </div>
+          <textarea ref="editor" v-model="input" aria-label="原文" :readonly="busy"
+            :placeholder="naming ? '描述用途，例如「获取当前用户权限」' : '输入或粘贴要翻译的内容…'"
+            spellcheck="false" @keydown.ctrl.enter.prevent="submit"></textarea>
+          <div class="editBottom">
+            <span v-if="hasInput && info" class="detected"><ScanLine />{{ scenes[info.scene] }}</span>
+            <span v-else>原文</span>
+            <span>{{ input.length.toLocaleString() }} 字符</span>
+          </div>
+        </section>
+
+        <button class="swap" :disabled="busy || naming" aria-label="交换语言和译文" @click="swap"><ArrowLeftRight /></button>
+
+        <section class="editor result">
+          <div class="editTop">
+            <label class="choice language" :class="{ disabled: busy || naming }">
+              {{ naming ? '英文标识符' : languages[target] }}<ChevronDown v-if="!naming" class="caret" />
+              <select :value="target" aria-label="目标语言" :disabled="busy || naming"
+                @change="chooseTarget(($event.target as HTMLSelectElement).value as Language)">
+                <option value="en">英语</option><option value="zh">简体中文</option>
+              </select>
+            </label>
+            <button class="quiet" :disabled="!output" @click="copy">
+              <Check v-if="copied" /><Copy v-else />{{ copied ? '已复制' : '复制' }}
+            </button>
+          </div>
+          <textarea v-if="output" :value="output" readonly aria-label="译文" spellcheck="false"></textarea>
+          <div v-else class="empty" role="status">
+            <template v-if="busy">
+              <LoaderCircle class="spin" />
+              <span>{{ mode === 'deep' ? '正在分析语境并翻译…' : '正在翻译…' }}</span>
+            </template>
+            <template v-else-if="error">
+              <CircleAlert class="warning" />
+              <p>{{ error }}</p>
+              <button class="link" @click="panel = 'api'">检查接口设置</button>
+            </template>
+            <template v-else>
+              <img src="./translation.svg" alt="" />
+              <span>{{ naming ? '命名建议将在这里显示' : '译文将在这里显示' }}</span>
+            </template>
+          </div>
+          <div class="editBottom">
+            <span class="safe"><ShieldCheck />{{ naming ? '英文驼峰命名' : '代码格式保护' }}</span>
+            <span>{{ output.length.toLocaleString() }} 字符</span>
+          </div>
+        </section>
+      </div>
+
+      <footer>
+        <label v-if="active" class="choice profile" :class="{ disabled: busy }">
+          <span class="plug"><Cpu /></span>
+          <div><strong>{{ active.name }}</strong><small>{{ active.model }}</small></div>
+          <ChevronDown class="caret" />
+          <select :value="active.id" :disabled="busy" aria-label="当前接口" @change="chooseProfile">
+            <option v-for="p in cfg.profiles" :key="p.id" :value="p.id">{{ p.name }} · {{ p.model }}</option>
+            <option value="">管理接口…</option>
+          </select>
+        </label>
+        <button v-else class="profile" @click="panel = 'api'">
+          <span class="plug"><Cable /></span>
+          <div><strong>配置 AI 接口</strong><small>支持 OpenAI 兼容接口</small></div>
+          <ChevronRight class="caret"/>
+        </button>
+        <span class="meta" role="status">{{ status || (mode === 'deep' && !(hasInput && info?.protected) ? '深度翻译会请求两次 API' : '') }}</span>
+        <button class="quiet prompt" @click="showPrompt"><FileCode2 />查看提示词</button>
+        <button v-if="busy" class="primary stop" @click="cancel"><Square />取消翻译</button>
+        <button v-else class="primary translate" @click="submit">
+          <Languages />{{ naming ? '生成命名' : '翻译' }}<kbd>Ctrl ↵</kbd>
+        </button>
+      </footer>
+    </main>
+
+    <SettingsDialog v-if="panel" :tab="panel" :config="cfg" :info="info" :mode="mode"
+      :readonly="busy" @update="cfg = $event" @close="panel = null" />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { invoke } from '@tauri-apps/api/core'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import {
+  ArrowLeftRight, BookOpen, Cable, Check, ChevronDown, ChevronRight, CircleAlert, ClipboardPaste,
+  Copy, Cpu, FileCode2, Languages, Layers3, LoaderCircle, Minus, ScanLine, Settings2, ShieldCheck,
+  Sparkles, Square, Trash2, X, Zap,
+} from 'lucide-vue-next'
+import SettingsDialog from './SettingsDialog.vue'
+import { fetchSettings, languages, scenes, selectProfile } from './translate'
+import type { Info, Language, Mode, Result, Scene, Settings, Tab } from './translate'
+
+const win = getCurrentWindow()
+const maximized = ref(false)
+const modes = [
+  { id: 'plain', icon: Zap, name: '普通翻译' },
+  { id: 'smart', icon: Sparkles, name: '智能翻译' },
+  { id: 'deep', icon: Layers3, name: '深度翻译' },
+] as const
+const cfg = ref<Settings>({ active: '', profiles: [], terms: [], context: '' })
+const active = computed(() => cfg.value.profiles.find(p => p.id === cfg.value.active))
+const panel = ref<Tab | null>(null)
+const editor = ref<HTMLTextAreaElement>()
+const mode = ref<Mode>('smart')
+const scene = ref<Scene>('auto')
+const sourceLang = ref<Language | 'auto'>('auto')
+const naming = computed(() => scene.value === 'function' || scene.value === 'variable')
+const opposite = (language: Language) => language === 'en' ? 'zh' : 'en'
+const input = ref('')
+const hasInput = computed(() => /\S/.test(input.value))
+const output = ref('')
+const info = ref<Info>()
+const target = computed(() => sourceLang.value === 'auto' ? info.value?.target ?? 'zh' : opposite(sourceLang.value))
+const busy = ref(false)
+const error = ref('')
+const status = ref('')
+const copied = ref(false)
+
+const request = computed(() => ({
+  text: input.value, mode: mode.value, scene: scene.value,
+  target: sourceLang.value === 'auto' ? 'auto' : opposite(sourceLang.value),
+}))
+
+let cleanup: (() => void) | undefined
+let resizeFrame = 0
+onMounted(async () => {
+  try {
+    cfg.value = await fetchSettings()
+    cleanup = await win.onResized(() => {
+      if (resizeFrame) return
+      resizeFrame = requestAnimationFrame(async () => {
+        resizeFrame = 0
+        maximized.value = await win.isMaximized()
+      })
+    })
+  } catch (e) { error.value = String(e) }
+})
+onUnmounted(() => {
+  cleanup?.()
+  cancelAnimationFrame(resizeFrame)
+  window.clearTimeout(previewTimer)
+})
+
+let previewTimer: number
+let preview: Promise<Info | undefined> | undefined
+const analyze = () => {
+  window.clearTimeout(previewTimer)
+  const req = request.value
+  return preview ??= invoke<Info>('analyze', { req }).then(result => {
+    if (request.value !== req) return
+    info.value = result
+    return result
+  }).catch(e => {
+    if (request.value === req) {
+      preview = undefined
+      error.value = String(e)
+    }
+    return undefined
+  })
+}
+const showPrompt = async () => {
+  if (await analyze()) panel.value = 'prompt'
+}
+
+watch(request, () => {
+  error.value = status.value = output.value = ''
+  copied.value = false
+  window.clearTimeout(previewTimer)
+  preview = undefined
+  if (hasInput.value) previewTimer = window.setTimeout(analyze, 120)
+  else info.value = undefined
+})
+
+const chooseTarget = (language: Language) => { sourceLang.value = opposite(language) }
+const clear = () => { input.value = ''; editor.value?.focus() }
+const swap = () => {
+  const from = target.value
+  if (output.value) input.value = output.value
+  sourceLang.value = from
+}
+const chooseProfile = async (event: Event) => {
+  const select = event.target as HTMLSelectElement
+  const id = select.value
+  select.value = cfg.value.active
+  if (!id) { panel.value = 'api'; return }
+  try {
+    cfg.value = await selectProfile(id)
+    status.value = error.value = ''
+  } catch (e) { error.value = String(e) }
+}
+const paste = async () => {
+  try {
+    input.value = await navigator.clipboard.readText()
+    editor.value?.focus()
+    if (!input.value) status.value = '剪贴板中没有文本'
+  } catch { status.value = '请按 Ctrl + V 粘贴'; editor.value?.focus() }
+}
+const copy = async () => {
+  try {
+    await navigator.clipboard.writeText(output.value)
+    copied.value = true
+    window.setTimeout(() => { copied.value = false }, 1600)
+  } catch { status.value = '复制失败，请选中译文后按 Ctrl + C' }
+}
+const submit = async () => {
+  if (busy.value || panel.value) return
+  if (!hasInput.value) {
+    editor.value?.focus()
+    status.value = '请先输入原文'
+    return
+  }
+  const start = performance.now()
+  busy.value = true
+  output.value = status.value = error.value = ''
+  try {
+    window.clearTimeout(previewTimer)
+    if (preview || !active.value) {
+      const details = await analyze()
+      if (!details) return
+      if (details.protected) {
+        output.value = input.value
+        status.value = '仅含受保护内容，原样保留'
+        return
+      }
+      if (!active.value) { panel.value = 'api'; return }
+    }
+    const result = await invoke<Result>('translate', { req: request.value })
+    output.value = result.text
+    info.value = result.info
+    preview = Promise.resolve(result.info)
+    status.value = result.info.protected ? '仅含受保护内容，原样保留' :
+      '用时 ' + ((performance.now() - start) / 1000).toFixed(1) + ' 秒'
+  } catch (e) {
+    if (e === '已取消翻译') status.value = e
+    else error.value = String(e)
+  } finally { busy.value = false }
+}
+const cancel = async () => {
+  try { await invoke('cancel') } catch (e) { status.value = String(e) }
+}
+</script>

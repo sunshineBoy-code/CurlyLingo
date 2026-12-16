@@ -1,0 +1,85 @@
+# DevTranslate
+
+面向开发者的 Windows 中英翻译工具。粘贴 README、代码注释、Git 提交信息或报错，DevTranslate 会识别场景、保护代码格式，再通过你选择的 OpenAI 兼容接口翻译。
+
+[下载 Windows x64 安装包](https://github.com/sunshineBoy-code/DevTranslate/releases/download/v1.0.0/DevTranslate_1.0.0_x64-setup.exe) · [全部版本与校验文件](https://github.com/sunshineBoy-code/DevTranslate/releases) · [反馈问题](https://github.com/sunshineBoy-code/DevTranslate/issues) · [MIT 许可](LICENSE)
+
+![DevTranslate 翻译 Markdown 文档，保留标题层级、行内代码和 TypeScript 代码块](docs/preview.png)
+
+*截图使用模拟接口，展示格式保护效果。实际译文取决于所选模型。*
+
+## 安装与首次翻译
+
+1. 从 [Releases](https://github.com/sunshineBoy-code/DevTranslate/releases/latest) 下载以 `x64-setup.exe` 结尾的安装包，在 Windows x64 上运行。安装程序按当前用户安装。若缺少 Microsoft Edge WebView2 运行时，安装时需要联网下载。
+2. 打开「接口设置」，填写服务商提供的 Base URL 和 API Key。远程地址使用 HTTPS，例如 `https://api.openai.com/v1`，无需添加 `/models` 或 `/chat/completions`。
+3. 点击「拉取模型」，搜索并选择支持 Chat Completions 的对话模型。服务商未提供模型列表时，可以直接填写模型 ID。
+4. 点击「测试连接」，成功后选择「保存并使用」。测试会向所选接口发送一次简短请求，可能产生费用。
+5. 在左侧粘贴原文，按 **Ctrl + Enter** 翻译。点击「复制」取得译文，也可用中间的交换按钮反向翻译。
+
+应用不附带模型或 API Key。可以保存多组接口，在主窗口左下角切换。
+
+## 如何翻译开发项目中的文本
+
+| 模式 | 处理方式 | 每次翻译的请求数 |
+| --- | --- | --- |
+| 普通翻译 | 使用基础中英翻译指令 | 1 |
+| 智能翻译（默认） | 在本机识别场景，组装对应的系统提示词 | 1 |
+| 深度翻译 | 先请模型分析术语和歧义，再结合建议翻译 | 2 |
+
+**场景识别**支持技术文本、代码注释、Markdown 文档、Git Commit、报错信息和 API 文档。识别有误时可手动指定场景和语言方向。点击「查看提示词」可查看翻译阶段的系统指令。
+
+**格式保护**会分离识别出的代码块、行内代码、链接地址、标识符和模板变量，翻译后再还原。只有受保护内容时会原样返回，不请求模型。如果模型修改了占位符或行数，程序会拦截结果。建议将代码放进 Markdown 围栏或反引号中。
+
+例如，翻译一条 Git 提交信息时，提交前缀和标识符会保留。
+
+```text
+fix(auth): 修复 refreshToken 过期后重复请求的问题
+fix(auth): prevent duplicate requests after refreshToken expires
+```
+
+**项目术语**支持填写项目背景和双向术语表。每行一组，例如
+
+```text
+租户 = tenant
+工作区 = workspace
+权限 = permission
+```
+
+**命名建议**需要手动选择「变量命名」或「函数命名」。输入用途描述后，可生成一个英文驼峰标识符，例如「获取当前用户权限」可生成 `getCurrentUserPermissions`。
+
+## 数据与隐私
+
+- 普通文本翻译会将待翻译片段、项目背景和匹配到的术语发送到所选接口。命名模式会发送完整的输入描述。格式识别有局限，请先移除密钥、口令和敏感源码。
+- API Key 存放在 Windows 凭据管理器中。切换到新的接口地址后需要重新填写密钥。
+- 接口信息、项目背景和术语表保存在 `%APPDATA%\app.devtranslate.desktop\settings.json`。应用不保存翻译历史。
+- 取消翻译会停止客户端等待。服务商可能继续处理已收到的请求。
+
+## 从源码构建
+
+前端使用 Vue 3、TypeScript 和 Vite，桌面端使用 Tauri 2 和 Rust。开发环境需要 Node.js 22、pnpm 10、Rust stable 的 x64 MSVC 工具链、Visual Studio C++ 构建工具、Windows SDK 和 WebView2。详细要求见 [Tauri Windows 开发环境](https://v2.tauri.app/start/prerequisites/#windows)。
+
+在配置好 MSVC 的 PowerShell 中运行以下命令。
+
+```powershell
+git clone https://github.com/sunshineBoy-code/DevTranslate.git
+cd DevTranslate
+rustup toolchain install stable-x86_64-pc-windows-msvc
+$env:RUSTUP_TOOLCHAIN = 'stable-x86_64-pc-windows-msvc'
+pnpm install --frozen-lockfile
+pnpm tauri dev
+```
+
+| 目标 | 在仓库根目录执行 |
+| --- | --- |
+| 前端类型检查与构建 | `pnpm build` |
+| Rust 测试 | `cd src-tauri` 后执行 `cargo test --release --locked`，完成后返回仓库根目录 |
+| 单文件便携版 | `pnpm run package --target x86_64-pc-windows-msvc` |
+| Windows x64 安装包 | `pnpm run installer` |
+
+可执行文件位于 `src-tauri/target/x86_64-pc-windows-msvc/release/dev-translate.exe`，安装包位于同目录的 `bundle/nsis/`。首次构建安装包时，Tauri 会下载 NSIS 工具。
+
+## 贡献与许可
+
+欢迎通过 [Issues](https://github.com/sunshineBoy-code/DevTranslate/issues) 提交可复现的问题。请先移除 API Key 和私有项目内容。代码改动请从独立分支向 `main` 提交 Pull Request。
+
+DevTranslate 使用 [MIT 许可证](LICENSE)。第三方组件的版权和许可信息见 [第三方声明](THIRD-PARTY-NOTICES.txt)。
