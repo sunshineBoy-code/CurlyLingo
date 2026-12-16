@@ -1,0 +1,5 @@
+{
+  "identifier": "floating-capsule",
+  "windows": ["capsule"],
+  "permissions": ["core:window:allow-start-dragging", "core:event:default"]
+}

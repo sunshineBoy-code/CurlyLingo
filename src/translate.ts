@@ -9,6 +9,7 @@ export type Language = keyof typeof languages
 export type Scene = keyof typeof scenes
 export type Mode = 'plain' | 'smart' | 'deep'
 export type Tab = 'api' | 'project' | 'prompt'
+export type CloseAction = 'tray' | 'exit'
 export interface Profile {
   id: string
   name: string
@@ -16,6 +17,7 @@ export interface Profile {
   baseUrl: string
 }
 export interface Settings {
+  closeAction?: CloseAction
   profiles: Profile[]
   active: string
   context: string
@@ -30,6 +32,7 @@ export interface Info {
 export interface Result { text: string; info: Info }
 
 export const fetchSettings = () => invoke<Settings>('settings')
+export const saveCloseAction = (action: CloseAction | null) => invoke<Settings>('save_close_action', { action })
 export const selectProfile = (id: string) => invoke<Settings>('select_profile', { id })
 export const deleteProfile = (id: string) => invoke<Settings>('delete_profile', { id })
 export const saveProfile = (profile: Profile, key: string) => invoke<Settings>('save_profile', { profile, key })

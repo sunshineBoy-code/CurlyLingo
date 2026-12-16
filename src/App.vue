@@ -7,6 +7,10 @@
       <button class="icon theme" :aria-label="night ? '切换到浅色模式' : '切换到深色模式'" @click="toggleTheme">
         <Moon v-if="night" /><Sun v-else />
       </button>
+      <button class="quiet capsuleToggle" :disabled="changing" :aria-pressed="enabled" @click="toggle">
+        <Orbit />悬浮球
+      </button>
+      <UpdatePanel :idle="!busy && !panel && !choosingClose && !input && !output" :busy="busy" />
       <button class="quiet settings" :disabled="busy" @click="panel = 'api'">
         <Settings2 /> 接口设置
       </button>
@@ -15,7 +19,7 @@
       <button class="windowButton" aria-label="最大化或还原" @click="win.toggleMaximize()">
         <Copy v-if="maximized" /><Square v-else />
       </button>
-      <button class="windowButton close" aria-label="关闭" @click="win.close()"><X /></button>
+      <CloseDialog :saved="cfg.closeAction" :busy="busy" @active="choosingClose = $event" @update="cfg = $event" />
     </header>
 
     <main>
@@ -93,7 +97,7 @@
           <div v-else class="empty" role="status">
             <template v-if="busy">
               <LoaderCircle class="spin" />
-              <span>{{ mode === 'deep' ? '正在分析语境并翻译…' : '正在翻译…' }}</span>
+              <span>{{ snapshot.state === 'working' && snapshot.stage === 'analysis' ? '正在分析语境…' : '正在翻译…' }}</span>
             </template>
             <template v-else-if="error">
               <CircleAlert class="warning" />
@@ -143,15 +147,18 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { invoke } from '@tauri-apps/api/core'
+import { Channel, invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   ArrowLeftRight, BookOpen, Cable, Check, ChevronDown, ChevronRight, CircleAlert, ClipboardPaste,
   CodeXml, Copy, Cpu, Eye, FileCode2, Languages, Layers3, LoaderCircle, Minus, Moon, ScanLine, Settings2,
-  ShieldCheck, Sparkles, Square, Sun, Trash2, X, Zap,
+  Orbit, ShieldCheck, Sparkles, Square, Sun, Trash2, Zap,
 } from 'lucide-vue-next'
+import { useCapsule, type Stage } from './capsule'
+import CloseDialog from './CloseDialog.vue'
 import DocumentPreview from './DocumentPreview.vue'
 import SettingsDialog from './SettingsDialog.vue'
+import UpdatePanel from './UpdatePanel.vue'
 import mark from './mark.svg?no-inline'
 import { fetchSettings, languages, scenes, selectProfile } from './translate'
 import type { Info, Language, Mode, Result, Scene, Settings, Tab } from './translate'
@@ -172,6 +179,7 @@ const modes = [
 const cfg = ref<Settings>({ active: '', profiles: [], terms: [], context: '' })
 const active = computed(() => cfg.value.profiles.find(p => p.id === cfg.value.active))
 const panel = ref<Tab | null>(null)
+const choosingClose = ref(false)
 const editor = ref<HTMLTextAreaElement>()
 const mode = ref<Mode>('smart')
 const scene = ref<Scene>('auto')
@@ -258,6 +266,7 @@ const showPrompt = async () => {
 
 watch(request, () => {
   error.value = status.value = output.value = ''
+  if (snapshot.value.state !== 'idle') snapshot.value = { state: 'idle' }
   raw.value = false
   copied.value = false
   window.clearTimeout(previewTimer)
@@ -301,6 +310,14 @@ const copy = async () => {
     window.setTimeout(() => { copied.value = false }, 1600)
   } catch { status.value = '复制失败，请选中译文后按 Ctrl + C' }
 }
+let cancelled = false
+const cancel = async () => {
+  if (!busy.value) return
+  cancelled = true
+  try { await invoke('cancel') } catch (e) { status.value = String(e) }
+}
+const { snapshot, enabled, changing, toggle } = useCapsule(cancel, message => { status.value = message })
+
 const submit = async () => {
   if (busy.value || panel.value) return
   if (!hasInput.value) {
@@ -308,13 +325,21 @@ const submit = async () => {
     status.value = '请先输入原文'
     return
   }
-  const start = performance.now()
+  const start = Date.now()
+  cancelled = false
+  const stage = (step: Stage) => {
+    if (busy.value && snapshot.value.state === 'working' && snapshot.value.start === start && snapshot.value.stage !== step) {
+      snapshot.value = { ...snapshot.value, stage: step }
+    }
+  }
+  snapshot.value = { state: 'working', start, mode: mode.value, stage: mode.value === 'deep' ? 'analysis' : 'translation' }
   busy.value = true
   output.value = status.value = error.value = ''
   try {
     window.clearTimeout(previewTimer)
     if (preview || !active.value) {
       const details = await analyze()
+      if (cancelled) throw '已取消翻译'
       if (!details) return
       if (details.protected) {
         output.value = input.value
@@ -323,18 +348,21 @@ const submit = async () => {
       }
       if (!active.value) { panel.value = 'api'; return }
     }
-    const result = await invoke<Result>('translate', { req: request.value })
+    const result = await invoke<Result>('translate', { req: request.value, onStage: new Channel<Stage>(stage) })
     output.value = result.text
     info.value = result.info
     preview = Promise.resolve(result.info)
     status.value = result.info.protected ? '仅含受保护内容，原样保留' :
-      '用时 ' + ((performance.now() - start) / 1000).toFixed(1) + ' 秒'
+      '用时 ' + ((Date.now() - start) / 1000).toFixed(1) + ' 秒'
   } catch (e) {
     if (e === '已取消翻译') status.value = e
     else error.value = String(e)
-  } finally { busy.value = false }
-}
-const cancel = async () => {
-  try { await invoke('cancel') } catch (e) { status.value = String(e) }
+  } finally {
+    busy.value = false
+    if (output.value) snapshot.value = { state: 'done', text: output.value, elapsed: Date.now() - start }
+    else if (error.value) snapshot.value = { state: 'error', text: error.value }
+    else if (cancelled) snapshot.value = { state: 'cancelled', text: '已取消翻译' }
+    else snapshot.value = { state: 'idle' }
+  }
 }
 </script>

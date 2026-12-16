@@ -12,12 +12,18 @@ pub struct Profile {
     pub model: String,
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CloseAction { Tray, Exit }
+
 #[derive(Default, Deserialize, Serialize)]
 pub struct Settings {
     profiles: Vec<Profile>,
     active: String,
     pub context: String,
     pub terms: Vec<[String; 2]>,
+    #[serde(rename = "closeAction", skip_serializing_if = "Option::is_none")]
+    close_action: Option<CloseAction>,
 }
 
 fn path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -85,6 +91,14 @@ impl Profile {
 }
 
 #[tauri::command]
+pub fn save_close_action(app: AppHandle, action: Option<CloseAction>) -> Result<Settings, String> {
+    let mut cfg = settings(app.clone())?;
+    cfg.close_action = action;
+    cfg.save(&app)?;
+    Ok(cfg)
+}
+
+#[tauri::command]
 pub fn save_profile(app: AppHandle, mut profile: Profile, key: String) -> Result<Settings, String> {
     let mut cfg = settings(app.clone())?;
     profile.validate()?;
@@ -141,4 +155,24 @@ pub fn save_project(app: AppHandle, context: String, terms: Vec<[String; 2]>) ->
     cfg.terms = terms;
     cfg.save(&app)?;
     Ok(cfg)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn close_preference_is_optional_and_preserves_existing_settings() {
+        let original = serde_json::json!({
+            "profiles": [], "active": "", "context": "Project", "terms": [["工作区", "workspace"]]
+        });
+        let mut settings: Settings = serde_json::from_value(original.clone()).unwrap();
+        assert!(settings.close_action.is_none());
+        settings.close_action = Some(CloseAction::Tray);
+        let saved = serde_json::to_value(settings).unwrap();
+        assert_eq!(saved["closeAction"], "tray");
+        let mut reloaded: Settings = serde_json::from_value(saved).unwrap();
+        reloaded.close_action = None;
+        assert_eq!(serde_json::to_value(reloaded).unwrap(), original);
+    }
 }

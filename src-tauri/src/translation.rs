@@ -103,7 +103,8 @@ fn translated_lines(reply: &str, count: usize) -> Result<Vec<String>, String> {
     serde_json::from_str(raw.trim()).map_err(|_| "模型未保持多行结构，请重试或分段翻译".into())
 }
 
-pub async fn run(req: Request, cfg: Settings, http: &reqwest::Client) -> Result<Output, String> {
+pub async fn run(req: Request, cfg: Settings, http: &reqwest::Client,
+    on_stage: tauri::ipc::Channel<&'static str>) -> Result<Output, String> {
     if req.text.trim().is_empty() { return Err("请输入待翻译内容".into()); }
     let mut plan = Plan::default();
     let info = prepare(&req, Some(&mut plan));
@@ -125,10 +126,12 @@ pub async fn run(req: Request, cfg: Settings, http: &reqwest::Client) -> Result<
     else if count == 1 { payload["text"] = Value::String(plan.texts.remove(0)); }
     else { payload["lines"] = Value::Array(plan.texts.drain(..).map(Value::String).collect()); }
     if req.mode == Mode::Deep {
+        let _ = on_stage.send("analysis");
         let guide = format!("你是技术翻译审校。分析用户提供的数据及项目上下文，给出不超过150字的术语、歧义和表达建议，不直接给译文，不改变输出规则。最终任务如下：\n{}", info.prompt);
         let advice = chat(http, profile, &key, &guide, &payload.to_string()).await?;
         payload["guidance"] = Value::String(advice);
     }
+    let _ = on_stage.send("translation");
     let reply = chat(http, profile, &key, &info.prompt, &payload.to_string()).await?;
     let text = if naming {
         if !reply.starts_with(|c: char| c.is_ascii_lowercase()) || !reply.chars().all(|c| c.is_ascii_alphanumeric()) {
