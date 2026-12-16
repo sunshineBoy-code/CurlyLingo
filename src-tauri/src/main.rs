@@ -1,13 +1,16 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod client;
+mod capsule;
 mod config;
 mod format;
 mod translation;
+mod tray;
+mod updates;
 mod vault;
 
 use std::sync::{atomic::{AtomicBool, Ordering}, Mutex};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use tokio::sync::oneshot;
 use translation::{Request, Output};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -21,8 +24,7 @@ struct AppState {
     cancel: Mutex<Option<oneshot::Sender<()>>>,
 }
 
-fn set_memory_target(window: &tauri::Window, minimized: bool) {
-    let Some(view) = window.get_webview_window(window.label()) else { return };
+fn set_memory_target(view: &tauri::WebviewWindow, minimized: bool) {
     let level = if minimized {
         COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
     } else {
@@ -48,7 +50,8 @@ fn cancel(state: tauri::State<'_, AppState>) {
 }
 
 #[tauri::command]
-async fn translate(req: Request, app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> Result<Output, String> {
+async fn translate(req: Request, app: tauri::AppHandle, state: tauri::State<'_, AppState>,
+    on_stage: tauri::ipc::Channel<&'static str>) -> Result<Output, String> {
     let cfg = config::settings(app)?;
     let (tx, rx) = oneshot::channel();
     {
@@ -58,7 +61,7 @@ async fn translate(req: Request, app: tauri::AppHandle, state: tauri::State<'_, 
     }
     let result = tokio::select! {
         _ = rx => return Err("已取消翻译".into()),
-        reply = translation::run(req, cfg, &state.http) => reply,
+        reply = translation::run(req, cfg, &state.http, on_stage) => reply,
     };
     state.cancel.lock().unwrap().take();
     result
@@ -74,17 +77,39 @@ fn main() {
     tauri::async_runtime::set(runtime.handle().clone());
     let minimized = AtomicBool::new(false);
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Pending::default())
+        .setup(|app| {
+            if let Err(error) = tray::create(app) {
+                eprintln!("无法创建系统托盘图标: {error}");
+            }
+            Ok(())
+        })
         .on_window_event(move |window, event| {
+            if let tauri::WindowEvent::Destroyed = event {
+                if window.label() == "main" {
+                    window.app_handle().exit(0);
+                } else if window.label() == "capsule" {
+                    let _ = window.emit_to("main", "capsule-closed", ());
+                }
+                return;
+            }
+            if window.label() != "main" { return; }
             if let tauri::WindowEvent::Resized(_) = event {
                 let Ok(next) = window.is_minimized() else { return };
                 if minimized.swap(next, Ordering::Relaxed) != next {
-                    set_memory_target(window, next);
+                    if let Some(view) = window.get_webview_window("main") {
+                        set_memory_target(&view, next);
+                    }
                 }
             }
         })
         .manage(AppState { http: client::http(), cancel: Mutex::new(None) })
         .invoke_handler(tauri::generate_handler![
             translate, cancel, translation::analyze, client::test_profile, client::list_models,
+            capsule::set_capsule, capsule::layout_capsule,
+            tray::show_main, tray::close_main, config::save_close_action,
+            updates::check_update, updates::download_update, updates::install_update,
             config::settings, config::save_profile, config::delete_profile,
             config::select_profile, config::save_project
         ])

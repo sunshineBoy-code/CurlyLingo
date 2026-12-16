@@ -9,7 +9,8 @@
     "build": "vue-tsc --noEmit && vite build",
     "tauri": "tauri",
     "package": "tauri build --no-bundle",
-    "installer": "tauri build --bundles nsis --target x86_64-pc-windows-msvc"
+    "installer": "tauri build --bundles nsis --target x86_64-pc-windows-msvc",
+    "sign:update": "node scripts/sign-update.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",

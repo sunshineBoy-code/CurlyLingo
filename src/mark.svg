@@ -1,5 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" id="loop" width="512" height="512" viewBox="-3 -3 166 166" fill="none" role="img" aria-label="译小卷 · CurlyLingo">
   <style>
+    svg:has(#done:target) .teddy-head *, svg:has(#done:target) .teddy-head,
+    svg:has(#done:target) .teddy-bubble, svg:has(#done:target) .teddy-bubble * { animation: none !important }
+    svg:has(#done:target) .teddy-eyes, svg:has(#done:target) .teddy-code { opacity: 0 }
+    svg:has(#done:target) .teddy-smile, svg:has(#done:target) .teddy-check { opacity: 1 }
     @media (prefers-reduced-motion: no-preference) {
       svg:target { --repeat: infinite }
       .teddy-head, .teddy-ear, .teddy-curls, .teddy-eyes, .teddy-smile, .teddy-tongue,
@@ -71,7 +75,7 @@
       }
     }
   </style>
-  <defs>
+  <defs id="done">
     <linearGradient id="teddy-caramel" x1=".38" y1="0" x2=".54" y2="1">
       <stop stop-color="#FFC578"/><stop offset=".52" stop-color="#ED9146"/><stop offset="1" stop-color="#C25B2B"/>
     </linearGradient>
