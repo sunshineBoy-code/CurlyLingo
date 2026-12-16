@@ -6,6 +6,8 @@ mod config;
 mod format;
 mod translation;
 mod tray;
+mod shortcuts;
+mod quick;
 mod updates;
 mod vault;
 
@@ -21,7 +23,21 @@ use windows_core::Interface;
 
 struct AppState {
     http: reqwest::Client,
-    cancel: Mutex<Option<oneshot::Sender<()>>>,
+    cancel: Mutex<Option<Task>>,
+}
+
+struct Task {
+    owner: String,
+    stop: Option<oneshot::Sender<()>>,
+}
+
+impl AppState {
+    fn cancel_for(&self, owner: &str) {
+        let mut active = self.cancel.lock().unwrap();
+        if let Some(task) = active.as_mut().filter(|task| task.owner == owner) {
+            if let Some(tx) = task.stop.take() { let _ = tx.send(()); }
+        }
+    }
 }
 
 fn set_memory_target(view: &tauri::WebviewWindow, minimized: bool) {
@@ -43,24 +59,22 @@ fn set_memory_target(view: &tauri::WebviewWindow, minimized: bool) {
 }
 
 #[tauri::command]
-fn cancel(state: tauri::State<'_, AppState>) {
-    if let Some(tx) = state.cancel.lock().unwrap().take() {
-        let _ = tx.send(());
-    }
+fn cancel(window: tauri::WebviewWindow, state: tauri::State<'_, AppState>) {
+    state.cancel_for(window.label());
 }
 
 #[tauri::command]
-async fn translate(req: Request, app: tauri::AppHandle, state: tauri::State<'_, AppState>,
+async fn translate(window: tauri::WebviewWindow, req: Request, app: tauri::AppHandle, state: tauri::State<'_, AppState>,
     on_stage: tauri::ipc::Channel<&'static str>) -> Result<Output, String> {
     let cfg = config::settings(app)?;
     let (tx, rx) = oneshot::channel();
     {
         let mut active = state.cancel.lock().unwrap();
         if active.is_some() { return Err("已有翻译正在进行".into()); }
-        *active = Some(tx);
+        *active = Some(Task { owner: window.label().into(), stop: Some(tx) });
     }
     let result = tokio::select! {
-        _ = rx => return Err("已取消翻译".into()),
+        _ = rx => Err("已取消翻译".into()),
         reply = translation::run(req, cfg, &state.http, on_stage) => reply,
     };
     state.cancel.lock().unwrap().take();
@@ -79,6 +93,9 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updates::Pending::default())
+        .manage(shortcuts::Bindings::default())
+        .manage(quick::Current::default())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(shortcuts::dispatch).build())
         .setup(|app| {
             if let Err(error) = tray::create(app) {
                 eprintln!("无法创建系统托盘图标: {error}");
@@ -89,6 +106,8 @@ fn main() {
             if let tauri::WindowEvent::Destroyed = event {
                 if window.label() == "main" {
                     window.app_handle().exit(0);
+                } else if window.label() == "quick" {
+                    quick::clear(window.app_handle());
                 } else if window.label() == "capsule" {
                     let _ = window.emit_to("main", "capsule-closed", ());
                 }
@@ -107,6 +126,7 @@ fn main() {
         .manage(AppState { http: client::http(), cancel: Mutex::new(None) })
         .invoke_handler(tauri::generate_handler![
             translate, cancel, translation::analyze, client::test_profile, client::list_models,
+            shortcuts::set_shortcuts, quick::open_quick, quick::quick_data, quick::replace_selection,
             capsule::set_capsule, capsule::layout_capsule,
             tray::show_main, tray::close_main, config::save_close_action,
             updates::check_update, updates::download_update, updates::install_update,

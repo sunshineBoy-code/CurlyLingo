@@ -65,6 +65,7 @@ let interval: number
 let startup: number
 let defer = false
 const open = () => dialog.value?.showModal()
+defineExpose({ open })
 const pause = () => {
   defer = true
   window.clearInterval(interval)

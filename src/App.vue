@@ -10,19 +10,22 @@
       <button class="quiet capsuleToggle" :disabled="changing" :aria-pressed="enabled" @click="toggle">
         <Orbit />悬浮球
       </button>
-      <UpdatePanel :idle="!busy && !panel && !choosingClose && !input && !output" :busy="busy" />
-      <button class="quiet settings" :disabled="busy" @click="panel = 'api'">
-        <Settings2 /> 接口设置
+      <UpdatePanel ref="updates" :idle="!center && !busy && !panel && !choosingClose && !input && !output" :busy="busy" />
+      <button v-if="!center" class="quiet settings" :disabled="busy" @click="center = true">
+        <Settings2 /> 设置中心
       </button>
       <span class="divider"></span>
       <button class="windowButton" aria-label="最小化" @click="win.minimize()"><Minus /></button>
       <button class="windowButton" aria-label="最大化或还原" @click="win.toggleMaximize()">
         <Copy v-if="maximized" /><Square v-else />
       </button>
-      <CloseDialog :saved="cfg.closeAction" :busy="busy" @active="choosingClose = $event" @update="cfg = $event" />
+      <CloseDialog ref="closeDialog" :saved="cfg.closeAction" :busy="busy" @active="choosingClose = $event" @update="cfg = $event" />
     </header>
 
-    <main>
+    <SettingsCenter v-if="center" ref="settingsCenter" :config="cfg" :night="night" :enabled="enabled" :warning="warning"
+      @theme="toggleTheme" @toggle="toggle" @panel="panel = $event" @updates="updates?.open()"
+      @close-settings="closeDialog?.settings()" @leave="center = false" @saved="saved" />
+    <main v-show="!center">
       <div class="controls">
         <div class="modes" aria-label="翻译模式" role="group">
           <button v-for="item in modes" :key="item.id" :aria-pressed="mode === item.id"
@@ -140,6 +143,12 @@
       </footer>
     </main>
 
+    <dialog ref="full" class="fullText" aria-label="翻译全文" @click.self="full?.close()" @close="detail = undefined">
+      <article>
+        <header class="dialogTitle"><strong>翻译全文</strong><button class="quiet" @click="full?.close()">关闭</button></header>
+        <div class="body"><small>原文</small><pre>{{ detail?.source }}</pre><small>译文</small><pre>{{ detail?.output }}</pre></div>
+      </article>
+    </dialog>
     <SettingsDialog v-if="panel" :tab="panel" :config="cfg" :info="info" :mode="mode"
       :readonly="busy" @update="cfg = $event" @close="panel = null" />
   </div>
@@ -155,6 +164,9 @@ import {
   Orbit, ShieldCheck, Sparkles, Square, Sun, Trash2, Zap,
 } from 'lucide-vue-next'
 import { useCapsule, type Stage } from './capsule'
+import SettingsCenter from './SettingsCenter.vue'
+import { bindKeys, loadPreferences, type Preferences } from './preferences'
+import type { UnlistenFn } from '@tauri-apps/api/event'
 import CloseDialog from './CloseDialog.vue'
 import DocumentPreview from './DocumentPreview.vue'
 import SettingsDialog from './SettingsDialog.vue'
@@ -181,7 +193,19 @@ const active = computed(() => cfg.value.profiles.find(p => p.id === cfg.value.ac
 const panel = ref<Tab | null>(null)
 const choosingClose = ref(false)
 const editor = ref<HTMLTextAreaElement>()
-const mode = ref<Mode>('smart')
+const mode = ref<Mode>(loadPreferences().mode)
+const center = ref(false)
+const settingsCenter = ref<InstanceType<typeof SettingsCenter>>()
+const warning = ref('')
+const updates = ref<InstanceType<typeof UpdatePanel>>()
+const closeDialog = ref<InstanceType<typeof CloseDialog>>()
+const full = ref<HTMLDialogElement>()
+const detail = ref<{ source: string; output: string }>()
+const saved = (prefs: Preferences, previous: Preferences, rebound: boolean) => {
+  if (prefs.mode !== previous.mode) mode.value = prefs.mode
+  status.value = '设置已保存'
+  if (rebound) warning.value = ''
+}
 const scene = ref<Scene>('auto')
 const sourceLang = ref<Language | 'auto'>('auto')
 const naming = computed(() => scene.value === 'function' || scene.value === 'variable')
@@ -223,6 +247,33 @@ const request = computed(() => ({
   target: sourceLang.value === 'auto' ? 'auto' : opposite(sourceLang.value),
 }))
 
+const listeners: UnlistenFn[] = []
+let opening = false
+const showConflicts = (conflicts: string[]) => {
+  warning.value = conflicts.length ? '快捷键已被占用，请在设置中心修改 ' + conflicts.join('、') : ''
+  if (warning.value) status.value = warning.value
+}
+const shortcut = async (index: number) => {
+  if (settingsCenter.value?.recordShortcut(index)) return
+  if (index === 0) return invoke('show_main')
+  if (index === 3) { if (!changing.value) await toggle(); return }
+  if (opening) return
+  opening = true
+  try { await invoke('open_quick', { clipboard: index === 2 }) }
+  catch (e) { status.value = String(e); await invoke('show_main') }
+  finally { opening = false }
+}
+onMounted(async () => {
+  listeners.push(await win.listen<number>('shortcut', ({ payload }) => shortcut(payload)))
+  listeners.push(await win.listen('translate-clipboard', () => shortcut(2)))
+  listeners.push(await win.listen<{ source:string; output:string }>('quick-full', ({payload}) => {
+    detail.value = payload
+    full.value?.showModal()
+  }))
+  listeners.push(await win.listen('quick-api', () => { if (!busy.value) panel.value = 'api' }))
+  try { showConflicts(await bindKeys(loadPreferences(),true)) }
+  catch (e) { warning.value = status.value = String(e) }
+})
 let cleanup: (() => void) | undefined
 let resizeFrame = 0
 onMounted(async () => {
@@ -238,6 +289,7 @@ onMounted(async () => {
   } catch (e) { error.value = String(e) }
 })
 onUnmounted(() => {
+  listeners.forEach(stop => stop())
   cleanup?.()
   cancelAnimationFrame(resizeFrame)
   window.clearTimeout(previewTimer)
@@ -366,3 +418,9 @@ const submit = async () => {
   }
 }
 </script>
+
+<style scoped>
+.fullText { width:min(760px,92vw); }
+.fullText pre { white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; font-family:inherit; font-size:16px; line-height:1.65; }
+.fullText small { color:var(--caramel); }
+</style>

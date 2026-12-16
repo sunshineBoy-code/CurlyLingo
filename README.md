@@ -2,7 +2,7 @@
 
 译小卷（原名 DevTranslate）是面向开发者的 Windows 中英翻译工具。粘贴 README、代码注释、Git 提交信息或报错，译小卷会识别场景、保护代码格式，再通过你选择的 OpenAI 兼容接口翻译。
 
-[下载 Windows x64 安装包](https://github.com/sunshineBoy-code/CurlyLingo/releases/download/1.0.0/CurlyLingo_1.0.0_x64-setup.exe) · [全部版本与校验文件](https://github.com/sunshineBoy-code/CurlyLingo/releases) · [反馈问题](https://github.com/sunshineBoy-code/CurlyLingo/issues) · [MIT 许可](LICENSE)
+[下载 Windows x64 安装包](https://github.com/sunshineBoy-code/CurlyLingo/releases/download/1.1.0/CurlyLingo_1.1.0_x64-setup.exe) · [全部版本与校验文件](https://github.com/sunshineBoy-code/CurlyLingo/releases) · [反馈问题](https://github.com/sunshineBoy-code/CurlyLingo/issues) · [MIT 许可](LICENSE)
 
 ![译小卷翻译 Markdown 文档，保留标题层级、行内代码和 TypeScript 代码块](docs/preview.png)
 
@@ -13,7 +13,7 @@
 旧版安装包仍以 DevTranslate 命名。译小卷在 Windows 中有独立的安装项，沿用旧版的接口、凭据和术语表。卸载任一版本时，如需保留这些配置，请勿勾选删除应用数据。
 
 1. 从 [Releases](https://github.com/sunshineBoy-code/CurlyLingo/releases/latest) 下载以 `x64-setup.exe` 结尾的安装包，在 Windows x64 上运行。安装程序按当前用户安装。若缺少 Microsoft Edge WebView2 运行时，安装时需要联网下载。
-2. 打开「接口设置」，填写服务商提供的 Base URL 和 API Key。远程地址使用 HTTPS，例如 `https://api.openai.com/v1`，无需添加 `/models` 或 `/chat/completions`。
+2. 打开「设置中心」→「AI 接口」→「接口设置」，填写服务商提供的 Base URL 和 API Key。远程地址使用 HTTPS，例如 `https://api.openai.com/v1`，无需添加 `/models` 或 `/chat/completions`。
 3. 点击「拉取模型」，搜索并选择支持 Chat Completions 的对话模型。服务商未提供模型列表时，可以直接填写模型 ID。
 4. 点击「测试连接」，成功后选择「保存并使用」。测试会向所选接口发送一次简短请求，可能产生费用。
 5. 在左侧粘贴原文，按 **Ctrl + Enter** 翻译。点击「复制」取得译文，也可用中间的交换按钮反向翻译。
@@ -26,9 +26,26 @@
 
 翻译 Markdown 文档后，左右两栏会突出标题、行内代码和代码块。点击左侧原文可回到对应位置编辑，点击左下角的「源码」或「预览」可同时切换两栏。右上角的「复制」始终复制完整译文，保留 Markdown 标记。原文和译文合计超过 10 万字符时，应用直接显示源码，减少长文档的渲染开销。
 
+## 设置中心与快捷翻译
+
+在「设置中心」→「全局快捷键」点击组合键，再按下新组合并保存。可使用 Ctrl 或 Alt 搭配字母、数字、空格或 F1–F12，也可加 Shift。按 Esc 取消录入。如果组合已被其他程序占用，请更换组合，或关闭全局快捷键。
+
+| 默认组合 | 功能 |
+| --- | --- |
+| Alt + Space | 唤起主窗口 |
+| Alt + Q | 翻译当前选中的文字 |
+| Alt + W | 翻译剪贴板文本 |
+| Alt + B | 显示或隐藏悬浮球 |
+
+选中文字后按 Alt + Q，译文会出现在鼠标附近。可以调整语言方向、复制、置顶或查看全文。独立卡片不会覆盖主窗口的草稿。只有兼容的可编辑选区才支持「替换原文」，替换前会重新核对窗口和选中文字。部分应用未通过 Windows 辅助功能接口提供选区，遇到这种情况可手动复制后按 Alt + W。
+
+快捷翻译仅在触发时读取选区或剪贴板，单次最多 32000 个 UTF-16 代码单元。内容会发送到所选 AI 接口，请避免敏感信息。可以在「划词翻译」调整目标语言、默认置顶和替换权限，在「翻译偏好」选择默认翻译模式。
+
 ## 桌面悬浮球
 
-标题栏的「悬浮球」控制显示和隐藏，应用会记住你的选择。拖动泰迪头像可以移动悬浮球，单击头像返回主窗口，右键隐藏。主窗口最小化到任务栏或系统托盘后，悬浮球仍可显示进度。
+标题栏的「悬浮球」控制显示和隐藏，应用会记住你的选择。拖动泰迪头像可以移动悬浮球，单击头像返回主窗口，右键可选择翻译剪贴板、打开主窗口、贴边隐藏或隐藏悬浮球。贴边后移入鼠标即可展开，拖动头像可解除贴边。主窗口最小化到任务栏或系统托盘后，悬浮球仍可显示进度。
+
+可在「设置中心」→「悬浮球」预览大小（40–88 px）、不透明度（30%–100%）和动效，设置结果自动收起时间（0–30 秒，0 表示不自动收起）。点击「保存设置」应用修改。
 
 翻译时，悬浮球展开为胶囊，显示当前阶段和用时。深度翻译会依次显示「分析语境 1/2」和「正在翻译 2/2」。点击右侧停止按钮可取消任务。完成后会短暂显示两行译文预览，「复制译文」会复制全文，「查看全文」会打开主窗口。屏幕共享时如需避免显示预览，可提前关闭悬浮球。
 
