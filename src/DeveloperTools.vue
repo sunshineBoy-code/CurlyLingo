@@ -13,7 +13,7 @@
     <label v-else class="choice scene">
       {{ draft.language }}<ChevronDown class="caret" />
       <select v-model="draft.language" :disabled="busy" aria-label="生成语言">
-        <option>简体中文</option><option>英语</option>
+        <option v-for="label in Object.values(languages)" :key="label">{{ label }}</option>
       </select>
     </label>
   </div>
@@ -53,7 +53,8 @@
           <Check v-if="copied" /><Copy v-else />{{ copied ? '已复制' : '复制' }}
         </button>
       </div>
-      <div v-if="!result.text" class="empty" role="status">
+      <textarea v-if="partial" readonly :value="partial" aria-label="正在生成"></textarea>
+      <div v-else-if="!result.text" class="empty" role="status">
         <template v-if="busy"><LoaderCircle class="spin" />正在{{ tool.action }}…</template>
         <template v-else-if="error">
           <CircleAlert class="warning" /><p>{{ error }}</p>
@@ -82,14 +83,16 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
-import { invoke } from '@tauri-apps/api/core'
+import { useGeneration, makePrompt } from './generation'
 import { Check, ChevronDown, CircleAlert, ClipboardPaste, CodeXml, Copy, GitPullRequest, LoaderCircle, ShieldCheck, Trash2, TriangleAlert, WandSparkles } from 'lucide-vue-next'
-import { annotate, changedWords, detectCode, dialects, polishResult, stylesFor, toolPrompt, tools, type Tool } from './developer'
+import { changedWords, detectCode, dialects, stylesFor, tools, type Tool } from './developer'
+import { languages } from './translate'
 import CodePreview from './CodePreview.vue'
 import DocumentPreview from './DocumentPreview.vue'
 import mark from './mark.svg?no-inline'
 
-defineProps<{ busy: boolean }>()
+const props = defineProps<{ busy: boolean; rules: Record<string,string>; stream: boolean }>()
+const { partial, execute } = useGeneration()
 const emit = defineEmits<{ submit: []; configure: []; reset: []; message: [text: string] }>()
 const icons = { comment: CodeXml, pr: GitPullRequest, error: TriangleAlert, polish: WandSparkles }
 const current = ref<Tool>('comment')
@@ -111,7 +114,7 @@ const dialect = computed(() => selected.value === '自动识别' ? detectCode(dr
 const styles = computed(() => stylesFor(dialect.value))
 const style = ref(styles.value[0])
 watch(dialect, () => { style.value = styles.value[0] })
-const prompt = computed(() => toolPrompt(current.value, draft.value.language, dialect.value, style.value, tone.value))
+const prompt = computed(() => makePrompt(props.rules,current.value, draft.value.language, dialect.value, style.value, tone.value))
 const editor = ref<HTMLTextAreaElement>()
 const editing = ref(false)
 const highlight = ref(true)
@@ -185,10 +188,7 @@ const generate = async () => {
   error.value = ''
   const source = draft.value.input
   draft.value.result = { text: '' }
-  const input = code.value ? JSON.stringify(source.split('\n')) : source
-  const reply = await invoke<string>('generate', { input, prompt: prompt.value })
-  draft.value.result = code.value ? annotate(source, reply, dialect.value, style.value)
-    : current.value === 'polish' ? polishResult(reply) : { text: reply }
+  draft.value.result = await execute(current.value,source,prompt.value,props.stream,dialect.value,style.value)
   editing.value = false
   return result.value.text
 }

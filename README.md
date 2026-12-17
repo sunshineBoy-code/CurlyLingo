@@ -2,7 +2,7 @@
 
 译小卷（原名 DevTranslate）是面向开发者的 Windows 中英翻译工具。粘贴 README、代码注释、Git 提交信息或报错，译小卷会识别场景、保护代码格式，再通过你选择的 OpenAI 兼容接口翻译。
 
-[下载 Windows x64 安装包](https://github.com/sunshineBoy-code/CurlyLingo/releases/download/1.2.0/CurlyLingo_1.2.0_x64-setup.exe) · [全部版本与校验文件](https://github.com/sunshineBoy-code/CurlyLingo/releases) · [反馈问题](https://github.com/sunshineBoy-code/CurlyLingo/issues) · [MIT 许可](LICENSE)
+[下载 Windows x64 安装包](https://github.com/sunshineBoy-code/CurlyLingo/releases/download/1.3.0/CurlyLingo_1.3.0_x64-setup.exe) · [全部版本与校验文件](https://github.com/sunshineBoy-code/CurlyLingo/releases) · [反馈问题](https://github.com/sunshineBoy-code/CurlyLingo/issues) · [MIT 许可](LICENSE)
 
 ![译小卷翻译 Markdown 文档，保留标题层级、行内代码和 TypeScript 代码块](docs/preview.png)
 
@@ -39,6 +39,15 @@
 
 翻译 Markdown 文档后，左右两栏会突出标题、行内代码和代码块。点击左侧原文可回到对应位置编辑，点击左下角的「源码」或「预览」可同时切换两栏。右上角的「复制」始终复制完整译文，保留 Markdown 标记。原文和译文合计超过 10 万字符时，应用直接显示源码，减少长文档的渲染开销。
 
+## 智能提示词与流式输出
+
+在「设置中心 → 提示词管理」预览原文匹配的场景、方向和术语数量。智能翻译、深度翻译和开发工具会按场景选用模板。普通翻译和变量、函数命名保留原来的规则。关闭智能匹配后停用附加模板，保留基础指令与格式校验。
+
+- 编辑内置模板或为某个场景新建模板。用 `{{targetLanguage}}` 代表目标语言。每个场景选用一个模板。
+- 点击「AI 一键优化」会将模板、场景和优化要求发送到当前模型。对照高亮结果，依次点击「应用到模板」「保存并选用」「保存设置」。测试模板会发送测试输入并可能产生费用。
+- JSON 导出仅包含模板。导入时生成副本，检查内容后再启用。模板保存在本机，请勿写入密钥。
+- 默认开启流式输出。单行无占位符的文本翻译、PR 描述、报错解释与提示词优化可逐段显示。多行翻译、含占位符的译文、命名、注释和英文润色在完整校验后显示。接口直接返回普通 JSON 时会显示完整结果，若接口拒绝流式请求，请在提示词管理关闭流式输出。
+
 ## 设置中心与快捷翻译
 
 在「设置中心」→「全局快捷键」点击组合键，再按下新组合并保存。可使用 Ctrl 或 Alt 搭配字母、数字、空格或 F1–F12，也可加 Shift。按 Esc 取消录入。如果组合已被其他程序占用，请更换组合，或关闭全局快捷键。
@@ -49,6 +58,9 @@
 | Alt + Q | 翻译当前选中的文字 |
 | Alt + W | 翻译剪贴板文本 |
 | Alt + B | 显示或隐藏悬浮球 |
+| Alt + E | 打开划词 AI 菜单 |
+
+按 Alt + E 后先在本机预览选区，再选择翻译、润色、代码注释、报错解释或 PR 描述。开发工具会向当前接口发送完整选区，提交前请移除敏感内容。按 Esc 关闭。若已自定义占用 Alt + E，请在全局快捷键中查看分配的组合键。
 
 选中文字后按 Alt + Q，译文会出现在鼠标附近。可以调整语言方向、复制、置顶或查看全文。独立卡片不会覆盖主窗口的草稿。只有兼容的可编辑选区才支持「替换原文」，替换前会重新核对窗口和选中文字。部分应用未通过 Windows 辅助功能接口提供选区，遇到这种情况可手动复制后按 Alt + W。
 

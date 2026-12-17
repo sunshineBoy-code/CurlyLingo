@@ -14,7 +14,7 @@
       <button class="quiet capsuleToggle" :disabled="changing" :aria-pressed="enabled" @click="toggle">
         <Orbit />悬浮球
       </button>
-      <UpdatePanel ref="updates" :idle="!center && !busy && !panel && !choosingClose && !input && !output && !tools?.dirty" :busy="busy" />
+      <UpdatePanel ref="updates" :idle="!center && !busy && !panel && !showHistory && !choosingClose && !input && !output && !tools?.dirty" :busy="busy" />
       <button v-if="!center" class="quiet settings" :disabled="busy" @click="center = true">
         <Settings2 /> 设置中心
       </button>
@@ -26,12 +26,12 @@
       <CloseDialog ref="closeDialog" :saved="cfg.closeAction" :busy="busy" @active="choosingClose = $event" @update="cfg = $event" />
     </header>
 
-    <SettingsCenter v-if="center" ref="settingsCenter" :config="cfg" :night="night" :enabled="enabled" :warning="warning" :dev="dev"
+    <SettingsCenter :sample="request" v-if="center" ref="settingsCenter" :config="cfg" :night="night" :enabled="enabled" :warning="warning" :dev="dev"
       @theme="toggleTheme" @toggle="toggle" @panel="panel = $event" @updates="updates?.open()"
       @close-settings="closeDialog?.settings()" @leave="center = false" @saved="saved" />
     <main v-show="!center">
       <div v-show="dev" class="toolArea">
-        <DeveloperTools ref="tools" :busy="busy" @submit="submit" @configure="panel = 'api'"
+        <DeveloperTools :rules="rules" :stream="prefs.stream" ref="tools" :busy="busy" @submit="submit" @configure="panel = 'api'"
           @message="status = $event" @reset="resetTask" />
       </div>
       <div v-show="!dev" class="controls">
@@ -51,6 +51,9 @@
           <button class="outline project" :disabled="busy" @click="panel = 'project'">
             <BookOpen /> 项目术语 <b v-if="cfg.terms.length">{{ cfg.terms.length }}</b>
           </button>
+          <button class="outline project" :disabled="busy" @click="showHistory = true">
+            <History /> 历史 <b v-if="historyCount">{{ historyCount }}</b>
+          </button>
         </div>
       </div>
 
@@ -62,8 +65,7 @@
               <ChevronDown class="caret" />
               <select v-model="sourceLang" aria-label="源语言" :disabled="busy || naming">
                 <option value="auto">自动检测</option>
-                <option value="zh">简体中文</option>
-                <option value="en">英语</option>
+                <option v-for="(label, code) in languages" :key="code" :value="code">{{ label }}</option>
               </select>
             </label>
             <span v-if="hasInput && !naming && sourceLang === 'auto' && info && !info.protected" class="tag">
@@ -96,7 +98,7 @@
               {{ naming ? '英文标识符' : languages[target] }}<ChevronDown v-if="!naming" class="caret" />
               <select :value="target" aria-label="目标语言" :disabled="busy || naming"
                 @change="chooseTarget(($event.target as HTMLSelectElement).value as Language)">
-                <option value="en">英语</option><option value="zh">简体中文</option>
+                <option v-for="(label, code) in languages" :key="code" :value="code">{{ label }}</option>
               </select>
             </label>
             <button class="quiet" :disabled="!output" @click="copy">
@@ -104,6 +106,7 @@
             </button>
           </div>
           <DocumentPreview v-if="formatted" :text="output" aria-label="译文预览" tabindex="0" />
+          <textarea v-else-if="partial" readonly :value="partial" aria-label="正在翻译"></textarea>
           <textarea v-else-if="output" :value="output" readonly aria-label="译文" spellcheck="false"></textarea>
           <div v-else class="empty" role="status">
             <template v-if="busy">
@@ -154,24 +157,28 @@
       </footer>
     </main>
 
-    <dialog ref="full" class="fullText" aria-label="翻译全文" @click.self="full?.close()" @close="detail = undefined">
+    <dialog ref="full" class="fullText" :aria-label="detail?.title || '翻译全文'" @click.self="full?.close()" @close="detail = undefined">
       <article>
-        <header class="dialogTitle"><strong>翻译全文</strong><button class="quiet" @click="full?.close()">关闭</button></header>
-        <div class="body"><small>原文</small><pre>{{ detail?.source }}</pre><small>译文</small><pre>{{ detail?.output }}</pre></div>
+        <header class="dialogTitle"><strong>{{ detail?.title || '翻译全文' }}</strong><button class="quiet" @click="full?.close()">关闭</button></header>
+        <div class="body"><small>原文</small><pre>{{ detail?.source }}</pre><small>{{ detail?.title ? '生成结果' : '译文' }}</small><pre>{{ detail?.output }}</pre></div>
       </article>
     </dialog>
     <SettingsDialog v-if="panel" :tab="panel" :config="cfg" :info="info" :mode="mode" :tool-prompt="dev ? tools?.prompt : undefined"
       :readonly="busy" @update="cfg = $event" @close="panel = null" />
+    <HistoryDialog v-if="showHistory" :enabled="prefs.history" @close="showHistory = false"
+      @use="useHistoryItem" @enable="enableHistory" @changed="historyCount = $event" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { Channel, invoke } from '@tauri-apps/api/core'
+import { rulesFor } from './prompts'
+import { useGeneration } from './generation'
+import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   ArrowLeftRight, BookOpen, Cable, Check, ChevronDown, ChevronRight, CircleAlert, ClipboardPaste,
-  CodeXml, Copy, Cpu, Eye, FileCode2, Languages, Layers3, LoaderCircle, Minus, Moon, ScanLine, Settings2,
+  CodeXml, Copy, Cpu, Eye, FileCode2, History, Languages, Layers3, LoaderCircle, Minus, Moon, ScanLine, Settings2,
   Orbit, ShieldCheck, Sparkles, Square, Sun, Trash2, Zap,
 } from 'lucide-vue-next'
 import { useCapsule, type Stage } from './capsule'
@@ -181,11 +188,13 @@ import type { UnlistenFn } from '@tauri-apps/api/event'
 import CloseDialog from './CloseDialog.vue'
 import DocumentPreview from './DocumentPreview.vue'
 import DeveloperTools from './DeveloperTools.vue'
+import HistoryDialog from './HistoryDialog.vue'
 import SettingsDialog from './SettingsDialog.vue'
 import UpdatePanel from './UpdatePanel.vue'
+import { addHistory, loadHistory, type HistoryEntry } from './history'
 import mark from './mark.svg?no-inline'
 import { fetchSettings, languages, scenes, selectProfile } from './translate'
-import type { Info, Language, Mode, Result, Scene, Settings, Tab } from './translate'
+import type { Info, Language, Mode, Scene, Settings, Tab } from './translate'
 
 const appName = document.title
 const night = ref(localStorage.getItem('theme') === 'night')
@@ -214,21 +223,37 @@ const warning = ref('')
 const updates = ref<InstanceType<typeof UpdatePanel>>()
 const closeDialog = ref<InstanceType<typeof CloseDialog>>()
 const full = ref<HTMLDialogElement>()
-const detail = ref<{ source: string; output: string }>()
-const saved = (prefs: Preferences, previous: Preferences, rebound: boolean) => {
-  if (prefs.mode !== previous.mode) mode.value = prefs.mode
+type Detail = { source: string; output: string; title?: string }
+const detail = ref<Detail>()
+const prefs = ref(loadPreferences())
+const rules = computed(() => rulesFor(prefs.value))
+const { partial, translate } = useGeneration()
+const saved = (next: Preferences, previous: Preferences, rebound: boolean) => {
+  if (next.mode !== previous.mode) mode.value = next.mode
+  prefs.value = next
+  preview = undefined
+  if (hasInput.value && next.mode === previous.mode) analyze()
   status.value = '设置已保存'
   if (rebound) warning.value = ''
 }
 const scene = ref<Scene>('auto')
 const sourceLang = ref<Language | 'auto'>('auto')
+const targetLang = ref<Language | 'auto'>('auto')
+const showHistory = ref(false)
+const historyCount = ref(loadHistory().length)
 const naming = computed(() => scene.value === 'function' || scene.value === 'variable')
-const opposite = (language: Language) => language === 'en' ? 'zh' : 'en'
+const opposite = (language: Language): Language => language === 'en' ? 'zh' : 'en'
 const input = ref('')
 const hasInput = computed(() => /\S/.test(input.value))
 const output = ref('')
 const info = ref<Info>()
-const target = computed(() => sourceLang.value === 'auto' ? info.value?.target ?? 'zh' : opposite(sourceLang.value))
+const target = computed<Language>(() =>
+  targetLang.value !== 'auto'
+    ? targetLang.value
+    : sourceLang.value === 'auto'
+      ? info.value?.target ?? 'zh'
+      : opposite(sourceLang.value)
+)
 const busy = ref(false)
 const error = ref('')
 const status = ref('')
@@ -258,7 +283,11 @@ const editPreview = () => {
 
 const request = computed(() => ({
   text: input.value, mode: mode.value, scene: scene.value,
-  target: sourceLang.value === 'auto' ? 'auto' : opposite(sourceLang.value),
+  target: targetLang.value !== 'auto'
+    ? targetLang.value
+    : sourceLang.value === 'auto'
+      ? 'auto'
+      : opposite(sourceLang.value),
 }))
 
 const listeners: UnlistenFn[] = []
@@ -273,14 +302,14 @@ const shortcut = async (index: number) => {
   if (index === 3) { if (!changing.value) await toggle(); return }
   if (opening) return
   opening = true
-  try { await invoke('open_quick', { clipboard: index === 2 }) }
+  try { await invoke('open_quick', { clipboard: index === 2, menu: index === 4 }) }
   catch (e) { status.value = String(e); await invoke('show_main') }
   finally { opening = false }
 }
 onMounted(async () => {
   listeners.push(await win.listen<number>('shortcut', ({ payload }) => shortcut(payload)))
   listeners.push(await win.listen('translate-clipboard', () => shortcut(2)))
-  listeners.push(await win.listen<{ source:string; output:string }>('quick-full', ({payload}) => {
+  listeners.push(await win.listen<Detail>('quick-full', ({payload}) => {
     detail.value = payload
     full.value?.showModal()
   }))
@@ -290,7 +319,9 @@ onMounted(async () => {
 })
 let cleanup: (() => void) | undefined
 let resizeFrame = 0
+const syncHistory = (e: StorageEvent) => { if (e.key === 'history') historyCount.value = loadHistory().length }
 onMounted(async () => {
+  window.addEventListener('storage', syncHistory)
   try {
     cfg.value = await fetchSettings()
     cleanup = await win.onResized(() => {
@@ -303,6 +334,7 @@ onMounted(async () => {
   } catch (e) { error.value = String(e) }
 })
 onUnmounted(() => {
+  window.removeEventListener('storage', syncHistory)
   listeners.forEach(stop => stop())
   cleanup?.()
   cancelAnimationFrame(resizeFrame)
@@ -314,7 +346,7 @@ let preview: Promise<Info | undefined> | undefined
 const analyze = () => {
   window.clearTimeout(previewTimer)
   const req = request.value
-  return preview ??= invoke<Info>('analyze', { req }).then(result => {
+  return preview ??= invoke<Info>('analyze', { req: { ...req, templates: rules.value } }).then(result => {
     if (request.value !== req) return
     info.value = result
     return result
@@ -341,16 +373,42 @@ watch(request, () => {
   else info.value = undefined
 })
 
-const chooseTarget = (language: Language) => { sourceLang.value = opposite(language) }
+watch(sourceLang, value => {
+  if (value !== 'auto' && value === targetLang.value) targetLang.value = opposite(value)
+})
+
+const chooseTarget = (language: Language) => {
+  targetLang.value = language
+  if (sourceLang.value === language) sourceLang.value = 'auto'
+}
+const enableHistory = () => {
+  const next = { ...prefs.value, history: true }
+  localStorage.setItem('preferences', JSON.stringify(next))
+  prefs.value = next
+  status.value = '已开启本地翻译历史'
+}
+const useHistoryItem = async (item: HistoryEntry) => {
+  showHistory.value = false
+  dev.value = false
+  sourceLang.value = 'auto'
+  targetLang.value = item.target
+  scene.value = item.scene
+  input.value = item.source
+  await nextTick()
+  output.value = item.output
+  status.value = '已从历史记录回填'
+}
 const clear = async () => {
   input.value = ''
   await nextTick()
   editor.value?.focus()
 }
 const swap = () => {
-  const from = target.value
+  const prevTarget = target.value
+  const prevSource: Language = sourceLang.value === 'auto' ? opposite(prevTarget) : sourceLang.value
   if (output.value) input.value = output.value
-  sourceLang.value = from
+  sourceLang.value = prevTarget
+  targetLang.value = prevSource
 }
 const chooseProfile = async (event: Event) => {
   const select = event.target as HTMLSelectElement
@@ -448,10 +506,16 @@ const submit = async () => {
       }
       if (!active.value) { panel.value = 'api'; return }
     }
-    const result = await invoke<Result>('translate', { req: request.value, onStage: new Channel<Stage>(stage) })
+    const result = await translate({ ...request.value, templates: rules.value }, prefs.value.stream, stage)
     output.value = result.text
     info.value = result.info
     preview = Promise.resolve(result.info)
+    if (prefs.value.history && !result.info.protected && result.text) {
+      historyCount.value = addHistory({
+        source: input.value, output: result.text,
+        scene: result.info.scene, target: result.info.target, mode: mode.value, from: 'main',
+      }).length
+    }
     status.value = result.info.protected ? '仅含受保护内容，原样保留' :
       '用时 ' + ((Date.now() - start) / 1000).toFixed(1) + ' 秒'
   } catch (e) {
