@@ -154,6 +154,10 @@ impl<'a> Plan<'a> {
         plan
     }
 
+    pub fn line_tokens(&self, index: usize) -> Option<&[&'a str]> {
+        self.lines.get(index).map(|line| line.tokens.as_slice())
+    }
+
     pub fn restore(&self, source: &str, values: Vec<String>) -> Result<String, String> {
         if values.len() != self.lines.len() { return Err("译文行数不一致，请重试或分段翻译".into()); }
         let mut result = String::with_capacity(source.len());
@@ -180,5 +184,174 @@ impl<'a> Plan<'a> {
         }
         result.push_str(&source[pos..]);
         Ok(result)
+    }
+}
+
+#[derive(Default)]
+struct SlotReplacer {
+    buf: String,
+}
+
+impl SlotReplacer {
+    fn push<F>(&mut self, text: &str, tokens: &[&str], emit: &mut F) -> Result<(), String>
+    where
+        F: FnMut(&str) -> Result<(), String>,
+    {
+        self.buf.push_str(text);
+        let open_len = '⟦'.len_utf8();
+        let close_len = '⟧'.len_utf8();
+        loop {
+            let Some(pos) = self.buf.find('⟦') else {
+                if !self.buf.is_empty() {
+                    emit(&self.buf)?;
+                    self.buf.clear();
+                }
+                break;
+            };
+            if pos > 0 {
+                emit(&self.buf[..pos])?;
+                self.buf.drain(..pos);
+            }
+            let rest = &self.buf[open_len..];
+            if let Some(rel_end) = rest.find('⟧') {
+                let end = open_len + rel_end;
+                if let Ok(idx) = rest[..rel_end].parse::<usize>() {
+                    if let Some(token) = tokens.get(idx) {
+                        emit(token)?;
+                    } else {
+                        emit(&self.buf[..end + close_len])?;
+                    }
+                } else {
+                    emit(&self.buf[..end + close_len])?;
+                }
+                self.buf.drain(..end + close_len);
+            } else if rest.len() <= 12 && rest.bytes().all(|b| b.is_ascii_digit()) {
+                break;
+            } else {
+                emit("⟦")?;
+                self.buf.drain(..open_len);
+            }
+        }
+        Ok(())
+    }
+
+    fn flush<F>(&mut self, emit: &mut F) -> Result<(), String>
+    where
+        F: FnMut(&str) -> Result<(), String>,
+    {
+        if !self.buf.is_empty() {
+            emit(&self.buf)?;
+            self.buf.clear();
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum ArrayState { BeforeArray, BetweenItems, InString, Done }
+
+enum EscapeState { None, Backslash, Unicode(String) }
+
+pub struct StreamPreviewer<'a> {
+    plan: &'a Plan<'a>,
+    multiple: bool,
+    line_idx: usize,
+    state: ArrayState,
+    escape: EscapeState,
+    replacer: SlotReplacer,
+}
+
+impl<'a> StreamPreviewer<'a> {
+    pub fn new(plan: &'a Plan<'a>, multiple: bool) -> Self {
+        Self {
+            plan,
+            multiple,
+            line_idx: 0,
+            state: ArrayState::BeforeArray,
+            escape: EscapeState::None,
+            replacer: SlotReplacer::default(),
+        }
+    }
+
+    pub fn push<F>(&mut self, chunk: &str, emit: &mut F) -> Result<(), String>
+    where
+        F: FnMut(&str) -> Result<(), String>,
+    {
+        if !self.multiple {
+            let tokens = self.plan.line_tokens(0).unwrap_or(&[]);
+            return self.replacer.push(chunk, tokens, emit);
+        }
+        let mut decoded = String::new();
+        for ch in chunk.chars() {
+            match self.state {
+                ArrayState::BeforeArray => {
+                    if ch == '[' { self.state = ArrayState::BetweenItems; }
+                }
+                ArrayState::BetweenItems => match ch {
+                    '"' => {
+                        if self.line_idx > 0 { emit("\n")?; }
+                        self.state = ArrayState::InString;
+                    }
+                    ']' => { self.state = ArrayState::Done; }
+                    _ => {}
+                },
+                ArrayState::InString => {
+                    match &mut self.escape {
+                        EscapeState::None => match ch {
+                            '\\' => self.escape = EscapeState::Backslash,
+                            '"' => {
+                                if !decoded.is_empty() {
+                                    let tokens = self.plan.line_tokens(self.line_idx).unwrap_or(&[]);
+                                    self.replacer.push(&decoded, tokens, emit)?;
+                                    decoded.clear();
+                                }
+                                self.replacer.flush(emit)?;
+                                self.line_idx += 1;
+                                self.state = ArrayState::BetweenItems;
+                            }
+                            _ => decoded.push(ch),
+                        },
+                        EscapeState::Backslash => {
+                            match ch {
+                                '"' | '\\' | '/' => decoded.push(ch),
+                                'n' => decoded.push('\n'),
+                                'r' => decoded.push('\r'),
+                                't' => decoded.push('\t'),
+                                'b' => decoded.push('\u{0008}'),
+                                'f' => decoded.push('\u{000C}'),
+                                'u' => {
+                                    self.escape = EscapeState::Unicode(String::with_capacity(4));
+                                    continue;
+                                }
+                                other => decoded.push(other),
+                            }
+                            self.escape = EscapeState::None;
+                        }
+                        EscapeState::Unicode(hex) => {
+                            hex.push(ch);
+                            if hex.len() == 4 {
+                                if let Ok(code) = u32::from_str_radix(hex, 16) {
+                                    if let Some(c) = char::from_u32(code) { decoded.push(c); }
+                                }
+                                self.escape = EscapeState::None;
+                            }
+                        }
+                    }
+                }
+                ArrayState::Done => break,
+            }
+        }
+        if !decoded.is_empty() {
+            let tokens = self.plan.line_tokens(self.line_idx).unwrap_or(&[]);
+            self.replacer.push(&decoded, tokens, emit)?;
+        }
+        Ok(())
+    }
+
+    pub fn flush<F>(&mut self, emit: &mut F) -> Result<(), String>
+    where
+        F: FnMut(&str) -> Result<(), String>,
+    {
+        self.replacer.flush(emit)
     }
 }

@@ -92,7 +92,7 @@ pub async fn download_update(window: WebviewWindow, on_progress: Channel<u64>) -
 #[tauri::command]
 pub async fn install_update(window: WebviewWindow) -> Result<(), String> {
     main_only(&window)?;
-    if window.state::<AppState>().cancel.lock().unwrap().is_some() {
+    if window.state::<AppState>().any_busy() {
         return Err("请等待翻译完成".into());
     }
     let package = window.state::<Pending>().0.lock().unwrap().take().ok_or("请先检查更新")?;

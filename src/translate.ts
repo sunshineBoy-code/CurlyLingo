@@ -4,7 +4,17 @@ export const scenes = {
   auto: '自动识别', text: '技术文本', comment: '代码注释', docs: 'Markdown 文档',
   commit: 'Git Commit', error: '报错信息', api: 'API 文档', variable: '变量命名', function: '函数命名',
 }
-export const languages = { zh: '简体中文', en: '英语' }
+export const languages = {
+  zh: '简体中文',
+  en: '英语',
+  'zh-tw': '繁体中文',
+  ja: '日语',
+  ko: '韩语',
+  fr: '法语',
+  de: '德语',
+  es: '西班牙语',
+  ru: '俄语',
+} as const
 export type Language = keyof typeof languages
 export type Scene = keyof typeof scenes
 export type Mode = 'plain' | 'smart' | 'deep'

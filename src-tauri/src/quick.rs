@@ -16,6 +16,7 @@ pub struct Source {
     text: String,
     error: String,
     clipboard: bool,
+    menu: bool,
     editable: bool,
     #[serde(skip)]
     target: usize,
@@ -115,7 +116,7 @@ fn capture(clipboard: bool) -> Source {
     let hwnd = unsafe { GetForegroundWindow() };
     let mut pid = 0;
     unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)); }
-    let mut src = Source { text: String::new(), error: String::new(), clipboard, editable: false, target: hwnd.0 as usize, pid, control: 0, offset: 0 };
+    let mut src = Source { text: String::new(), error: String::new(), clipboard, menu: false, editable: false, target: hwnd.0 as usize, pid, control: 0, offset: 0 };
     let result = if clipboard { clipboard_text() } else if let Some(edit) = focused_edit() {
         src.control = edit.0 as usize;
         edit_text(edit).map(|(text,editable,start)| {
@@ -134,15 +135,16 @@ fn capture(clipboard: bool) -> Source {
 }
 
 #[tauri::command]
-pub async fn open_quick(window: WebviewWindow, clipboard: bool) -> Result<(), String> {
+pub async fn open_quick(window: WebviewWindow, clipboard: bool, menu: bool) -> Result<(), String> {
     if window.label() != "main" { return Err("请从主窗口发起翻译".into()); }
     if let Some(view) = window.get_webview_window("quick") {
-        if window.state::<crate::AppState>().cancel.lock().unwrap().as_ref().is_some_and(|task| task.owner == "quick") {
+        if window.state::<crate::AppState>().is_busy("quick") {
             return view.set_focus().map_err(|e| e.to_string());
         }
     }
     let pos = window.cursor_position().map_err(|e| e.to_string())?;
-    let src = tauri::async_runtime::spawn_blocking(move || capture(clipboard)).await.map_err(|e| e.to_string())?;
+    let mut src = tauri::async_runtime::spawn_blocking(move || capture(clipboard)).await.map_err(|e| e.to_string())?;
+    src.menu = menu;
     let app = window.app_handle();
     *app.state::<Current>().0.lock().unwrap() = Some(src);
     let show = || -> tauri::Result<()> {
@@ -158,8 +160,8 @@ pub async fn open_quick(window: WebviewWindow, clipboard: bool) -> Result<(), St
         if let Some(m) = window.monitor_from_point(pos.x, pos.y)? {
             let area = m.work_area();
             let scale = m.scale_factor();
-            let w = (470. * scale) as i32;
-            let h = (260. * scale) as i32;
+            let w = (((if menu { 734. } else { 470. }) * scale) as i32).min(area.size.width as i32);
+            let h = (((if menu { 390. } else { 260. }) * scale) as i32).min(area.size.height as i32);
             let left = area.position.x;
             let top = area.position.y;
             let x = (pos.x as i32 - w / 3).clamp(left, left + (area.size.width as i32 - w).max(0));

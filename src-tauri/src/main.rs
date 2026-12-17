@@ -11,7 +11,7 @@ mod quick;
 mod updates;
 mod vault;
 
-use std::sync::{atomic::{AtomicBool, Ordering}, Mutex};
+use std::{collections::HashMap, sync::{atomic::{AtomicBool, Ordering}, Mutex}};
 use tauri::{Emitter, Manager};
 use tokio::sync::oneshot;
 use translation::{Request, Output};
@@ -23,19 +23,21 @@ use windows_core::Interface;
 
 struct AppState {
     http: reqwest::Client,
-    cancel: Mutex<Option<Task>>,
-}
-
-struct Task {
-    owner: String,
-    stop: Option<oneshot::Sender<()>>,
+    tasks: Mutex<HashMap<String, oneshot::Sender<()>>>,
 }
 
 impl AppState {
+    fn is_busy(&self, owner: &str) -> bool {
+        self.tasks.lock().unwrap().contains_key(owner)
+    }
+
+    fn any_busy(&self) -> bool {
+        !self.tasks.lock().unwrap().is_empty()
+    }
+
     fn cancel_for(&self, owner: &str) {
-        let mut active = self.cancel.lock().unwrap();
-        if let Some(task) = active.as_mut().filter(|task| task.owner == owner) {
-            if let Some(tx) = task.stop.take() { let _ = tx.send(()); }
+        if let Some(tx) = self.tasks.lock().unwrap().remove(owner) {
+            let _ = tx.send(());
         }
     }
 }
@@ -65,39 +67,39 @@ fn cancel(window: tauri::WebviewWindow, state: tauri::State<'_, AppState>) {
 
 #[tauri::command]
 async fn translate(window: tauri::WebviewWindow, req: Request, app: tauri::AppHandle, state: tauri::State<'_, AppState>,
-    on_stage: tauri::ipc::Channel<&'static str>) -> Result<Output, String> {
+    on_stage: tauri::ipc::Channel<&'static str>, stream: bool, on_delta: client::Delta) -> Result<Output, String> {
     let cfg = config::settings(app)?;
-    run_task(window.label(), &state, translation::run(req, cfg, &state.http, on_stage)).await
+    run_task(window.label(), &state, translation::run(req, cfg, &state.http, on_stage, stream.then_some(on_delta))).await
 }
 
 #[tauri::command]
-async fn generate(window: tauri::WebviewWindow, prompt: String, input: String,
+async fn generate(window: tauri::WebviewWindow, prompt: String, input: String, stream: bool, on_delta: client::Delta,
     app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> Result<String, String> {
-    if window.label() != "main" || input.trim().is_empty() { return Err("请在主窗口输入内容".into()); }
+    if !matches!(window.label(), "main" | "quick") || input.trim().is_empty() { return Err("请在主窗口输入内容".into()); }
     let cfg = config::settings(app)?;
     let profile = cfg.current()?;
     let key = profile.key("")?;
-    run_task(window.label(), &state, client::chat(&state.http, profile, &key, &prompt, &input)).await
+    run_task(window.label(), &state, client::complete(&state.http, profile, &key, &prompt, &input, stream.then_some(on_delta))).await
 }
 
 async fn run_task<T>(owner: &str, state: &AppState,
     work: impl std::future::Future<Output = Result<T, String>>) -> Result<T, String> {
     let (tx, rx) = oneshot::channel();
     {
-        let mut active = state.cancel.lock().unwrap();
-        if active.is_some() { return Err("已有任务正在进行".into()); }
-        *active = Some(Task { owner: owner.into(), stop: Some(tx) });
+        let mut active = state.tasks.lock().unwrap();
+        if active.contains_key(owner) { return Err("已有任务正在进行".into()); }
+        active.insert(owner.into(), tx);
     }
     let result = tokio::select! {
         _ = rx => Err("已取消翻译".into()),
         reply = work => reply,
     };
-    state.cancel.lock().unwrap().take();
+    state.tasks.lock().unwrap().remove(owner);
     result
 }
 
 fn main() {
-    // One active translation at a time. Keep a second worker available for cancellation and IPC.
+    // Allow independent concurrent tasks per window (e.g. main and quick) plus cancellation and IPC.
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -138,9 +140,9 @@ fn main() {
                 }
             }
         })
-        .manage(AppState { http: client::http(), cancel: Mutex::new(None) })
+        .manage(AppState { http: client::http(), tasks: Mutex::new(HashMap::new()) })
         .invoke_handler(tauri::generate_handler![
-            translate, generate, cancel, translation::analyze, client::test_profile, client::list_models,
+            translate, generate, cancel, translation::analyze, translation::match_preview, client::test_profile, client::list_models,
             shortcuts::set_shortcuts, quick::open_quick, quick::quick_data, quick::replace_selection,
             capsule::set_capsule, capsule::layout_capsule,
             tray::show_main, tray::close_main, config::save_close_action,
@@ -150,4 +152,50 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("无法启动译小卷 · CurlyLingo");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    #[tokio::test]
+    async fn main_and_quick_tasks_run_independently() {
+        let state = Arc::new(AppState { http: client::http(), tasks: Mutex::new(HashMap::new()) });
+        let main_started = Arc::new(Notify::new());
+        let main_release = Arc::new(Notify::new());
+
+        let s1 = state.clone();
+        let started = main_started.clone();
+        let release = main_release.clone();
+        let main_handle = tokio::spawn(async move {
+            run_task("main", &s1, async move {
+                started.notify_one();
+                release.notified().await;
+                Ok::<_, String>("main-done")
+            }).await
+        });
+
+        main_started.notified().await;
+        assert!(state.is_busy("main"));
+        assert!(!state.is_busy("quick"));
+
+        // Duplicate task on the same window is rejected.
+        let dup = run_task("main", &state, async { Ok::<_, String>("dup") }).await;
+        assert!(dup.is_err());
+
+        // Quick window can run concurrently while main is busy.
+        let quick_res = run_task("quick", &state, async { Ok::<_, String>("quick-done") }).await;
+        assert_eq!(quick_res.unwrap(), "quick-done");
+        assert!(state.is_busy("main"));
+
+        // Cancelling quick does not cancel main.
+        state.cancel_for("quick");
+        assert!(state.is_busy("main"));
+
+        main_release.notify_one();
+        assert_eq!(main_handle.await.unwrap().unwrap(), "main-done");
+        assert!(!state.is_busy("main"));
+    }
 }

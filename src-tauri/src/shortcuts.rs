@@ -15,7 +15,7 @@ pub fn dispatch(app: &AppHandle, key: &Shortcut, event: tauri_plugin_global_shor
 }
 
 fn parse(keys: &[String]) -> Result<Vec<Shortcut>, String> {
-    if !keys.is_empty() && keys.len() != 4 { return Err("快捷键数量不正确".into()); }
+    if !keys.is_empty() && keys.len() != 5 { return Err("快捷键数量不正确".into()); }
     let mut result = Vec::new();
     for raw in keys {
         let key: Shortcut = raw.parse().map_err(|_| format!("无法识别快捷键 {raw}"))?;
@@ -63,7 +63,7 @@ mod tests {
     use super::*;
     #[test]
     fn validates_bindings_before_replacing_them() {
-        let mut keys = ["Alt+Space","Alt+Q","Alt+W","Alt+B"].map(String::from);
+        let mut keys = ["Alt+Space","Alt+Q","Alt+W","Alt+B","Alt+E"].map(String::from);
         assert!(parse(&keys).is_ok());
         keys[1] = "Alt+B".into();
         assert!(parse(&keys).is_err());

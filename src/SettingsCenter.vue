@@ -2,16 +2,17 @@
   <div class="center">
     <nav>
       <h2>设置中心</h2>
-      <button v-for="(item,i) in pages" :key="item.name" :aria-pressed="page === i" @click="page = i">
-        <component :is="item.icon" />{{ item.name }}
+      <button v-for="i in [0,1,2,7,3,4,5,6]" :key="i" :disabled="running" :aria-pressed="page === i" @click="page = i">
+        <component :is="pages[i].icon" />{{ pages[i].name }}
       </button>
-      <button class="return" @click="leave"><ArrowLeft />{{ dev ? '返回开发工具' : '返回翻译' }}</button>
+      <button class="return" :disabled="running" @click="leave"><ArrowLeft />{{ dev ? '返回开发工具' : '返回翻译' }}</button>
     </nav>
     <section>
       <div class="scroll">
         <h1>{{ pages[page].name }}</h1>
         <p>{{ pages[page].hint }}</p>
-        <div class="sheet">
+        <PromptManager v-if="page === 7" :draft="draft" :config="config" :sample="sample" @running="running = $event" />
+        <div v-else class="sheet">
           <template v-if="page === 0">
             <label>深色模式<input class="switch" type="checkbox" :checked="night" @change="emit('theme')" /></label>
             <div>关闭主窗口<button class="outline" @click="emit('closeSettings')">
@@ -29,12 +30,14 @@
           </template>
           <template v-if="page === 2">
             <label>默认翻译模式<select v-model="draft.mode"><option value="plain">普通翻译</option><option value="smart">智能翻译</option><option value="deep">深度翻译</option></select></label>
+            <label>保存本地翻译历史<input v-model="draft.history" class="switch" type="checkbox" /></label>
             <div>项目上下文与术语表<button class="outline" @click="emit('panel','project')">项目术语<ChevronRight /></button></div>
+            <div class="tip"><Info />翻译历史仅保存在本机，可随时在主窗口查看或清空，默认关闭。</div>
           </template>
           <template v-if="page === 3">
             <label><b>启用全局快捷键</b><input v-model="draft.shortcuts" class="switch" type="checkbox" /></label>
             <div v-for="(item,i) in actions" :key="item.name" class="binding">
-              <component :is="item.icon" />{{ item.name }}
+              <component :is="pages[i].icon" />{{ pages[i].name }}
               <button :disabled="!draft.shortcuts" :aria-label="'修改'+item.name+'快捷键'" :class="{ listening: recording === i }"
                 @click="record(i)" @blur="stopRecording" @keydown="capture($event,i)">
                 <span v-if="recording === i">请按组合键…</span>
@@ -49,7 +52,10 @@
             <div class="tip"><Info />选中文字后按 {{ draft.keys[1].split('+').join(' + ') }}，在原处查看译文。</div>
           </template>
           <template v-if="page === 4">
-            <label>目标语言<select v-model="draft.target"><option value="auto">自动判断中英方向</option><option value="zh">简体中文</option><option value="en">英语</option></select></label>
+            <label>目标语言<select v-model="draft.target">
+              <option value="auto">自动判断中英方向</option>
+              <option v-for="(label, code) in languages" :key="code" :value="code">{{ label }}</option>
+            </select></label>
             <label>默认置顶结果窗口<input v-model="draft.pin" class="switch" type="checkbox" /></label>
             <label>允许手动替换可编辑选区<input v-model="draft.replace" class="switch" type="checkbox" /></label>
             <div class="tip"><Info />仅在主动触发时读取文本并发送到当前 AI 接口。请勿选择敏感信息。</div>
@@ -72,8 +78,8 @@
       </div>
       <footer>
         <button v-if="[2,3,4,5].includes(page)" class="link" @click="reset"><RotateCcw />恢复默认</button>
-        <button class="outline cancel" :disabled="saving" @click="leave">{{ editable ? '取消' : '返回' }}</button>
-        <button v-if="editable" class="primary" :disabled="saving" @click="save">保存设置</button>
+        <button class="outline cancel" :disabled="saving || running" @click="leave">{{ editable ? '取消' : '返回' }}</button>
+        <button v-if="editable" class="primary" :disabled="saving || running" @click="save">保存设置</button>
       </footer>
     </section>
   </div>
@@ -82,12 +88,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { getVersion } from '@tauri-apps/api/app'
-import { Settings, Network, Languages, Keyboard, ScanText, Orbit, Info, ArrowLeft, ChevronRight, Pencil, RotateCcw, AppWindow, Clipboard } from 'lucide-vue-next'
+import { Settings, Network, Languages, Keyboard, ScanText, Orbit, Info, Sparkles, ArrowLeft, ChevronRight, Pencil, RotateCcw, AppWindow, Clipboard } from 'lucide-vue-next'
 import { bindKeys, defaults, loadPreferences, shortcutText, type Preferences } from './preferences'
-import type { Settings as Config, Tab } from './translate'
+import PromptManager from './PromptManager.vue'
+import { languages, type Settings as Config, type Mode, type Scene, type Tab } from './translate'
 import mark from './mark.svg?no-inline'
 
-defineProps<{ config: Config; night: boolean; enabled: boolean; warning: string; dev: boolean }>()
+const running = ref(false)
+defineProps<{ sample: {text:string;mode:Mode;scene:Scene;target:string}; config: Config; night: boolean; enabled: boolean; warning: string; dev: boolean }>()
 const emit = defineEmits<{ leave: []; saved: [prefs: Preferences, previous: Preferences, rebound: boolean]; toggle: []; theme: []; panel: [tab: Tab]; updates: []; closeSettings: [] }>()
 const pages = [
   {name:'通用设置', icon:Settings, hint:'调整外观与窗口行为，修改后立即生效。'},
@@ -97,8 +105,9 @@ const pages = [
   {name:'划词翻译', icon:ScanText, hint:'在其他应用选中文字后，用快捷键打开翻译卡片。'},
   {name:'悬浮球', icon:Orbit, hint:'右键打开快捷菜单。自动收起时间设为 0 可保留结果。'},
   {name:'关于与更新', icon:Info, hint:'检查正式版并管理自动更新。'},
+  {name:'提示词管理',icon:Sparkles,hint:'管理翻译和开发工具的风格偏好，格式与代码保护规则始终生效。'},
 ]
-const actions = [{name:'唤起主窗口',icon:AppWindow},{name:'翻译选中文本',icon:Languages},{name:'翻译剪贴板',icon:Clipboard},{name:'显示或隐藏悬浮球',icon:Orbit}]
+const actions = [{name:'唤起主窗口',icon:AppWindow},{name:'翻译选中文本',icon:Languages},{name:'翻译剪贴板',icon:Clipboard},{name:'显示或隐藏悬浮球',icon:Orbit},{name:"划词 AI 菜单",icon:Sparkles}]
 const sliders = [
   {id:'size',name:'悬浮球大小',min:40,max:88,step:2,unit:' px'},
   {id:'opacity',name:'不透明度',min:30,max:100,step:5,unit:'%'},
@@ -107,8 +116,9 @@ const sliders = [
 const page = ref(3)
 const version = ref('')
 getVersion().then(v => { version.value = v })
+const initial = loadPreferences()
 const draft = ref(loadPreferences())
-const editable = computed(() => [2,3,4,5].includes(page.value) || JSON.stringify(draft.value) !== JSON.stringify(loadPreferences()))
+const editable = computed(() => [2,3,4,5,7].includes(page.value) || JSON.stringify(draft.value) !== JSON.stringify(initial))
 const recording = ref(-1)
 const message = ref('')
 const saving = ref(false)
@@ -136,7 +146,7 @@ const capture = (event:KeyboardEvent,i:number) => {
 const reset = () => {
   const d = defaults()
   if (page.value === 3) Object.assign(draft.value,{keys:d.keys,shortcuts:d.shortcuts})
-  if (page.value === 2) draft.value.mode = d.mode
+  if (page.value === 2) Object.assign(draft.value,{mode:d.mode,history:d.history})
   if (page.value === 4) Object.assign(draft.value,{pin:d.pin,replace:d.replace,target:d.target})
   if (page.value === 5) Object.assign(draft.value,{size:d.size,opacity:d.opacity,motion:d.motion,delay:d.delay})
   message.value = ''
@@ -158,7 +168,7 @@ const save = async () => {
 
 <style scoped>
 .center { display:flex; flex:1; min-height:0; }
-nav { display:flex; flex-direction:column; gap:5px; padding:24px 14px 16px; width:clamp(174px,22vw,246px); border-right:1px solid var(--line); }
+nav { overflow:auto; display:flex; flex-direction:column; gap:5px; padding:24px 14px 16px; width:clamp(174px,22vw,246px); border-right:1px solid var(--line); }
 h2 { margin:0 12px 14px; font-size:22px; }
 nav button { justify-content:flex-start; height:clamp(34px,6.6vh,48px); gap:14px; font-size:16px; }
 nav button:hover { background:var(--hover); }

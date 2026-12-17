@@ -1,4 +1,4 @@
-use crate::{client::chat, config::Settings, format::{Plan, TextStats, COMMIT}};
+use crate::{client::chat, config::Settings, format::{Plan, StreamPreviewer, TextStats, COMMIT}};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -16,7 +16,35 @@ pub enum Mode { Plain, Smart, Deep }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
-pub enum Language { Auto, Zh, En }
+pub enum Language {
+    Auto,
+    Zh,
+    En,
+    #[serde(rename = "zh-tw")]
+    ZhTw,
+    Ja,
+    Ko,
+    Fr,
+    De,
+    Es,
+    Ru,
+}
+
+impl Language {
+    fn prompt_name(self) -> &'static str {
+        match self {
+            Language::En => "英文",
+            Language::ZhTw => "繁体中文",
+            Language::Ja => "日语",
+            Language::Ko => "韩语",
+            Language::Fr => "法语",
+            Language::De => "德语",
+            Language::Es => "西班牙语",
+            Language::Ru => "俄语",
+            Language::Auto | Language::Zh => "简体中文",
+        }
+    }
+}
 
 #[derive(Deserialize)]
 pub struct Request {
@@ -24,6 +52,8 @@ pub struct Request {
     scene: Scene,
     mode: Mode,
     target: Language,
+    #[serde(default)]
+    templates: std::collections::HashMap<String, String>,
 }
 
 #[derive(Serialize)]
@@ -52,7 +82,7 @@ fn direction(stats: &TextStats) -> Language {
 }
 
 fn prompt(scene: Scene, mode: Mode, target: Language, multiple: bool) -> String {
-    let lang = if target == Language::En { "英文" } else { "简体中文" };
+    let lang = target.prompt_name();
     let style = match scene {
         Scene::Variable => "根据描述生成一个精确的英文 lowerCamelCase 变量名，优先名词短语。",
         Scene::Function => "根据描述生成一个精确的英文 lowerCamelCase 函数名，使用动词开头。",
@@ -83,7 +113,15 @@ fn prepare<'a>(req: &'a Request, plan: Option<&mut Plan<'a>>) -> Info {
     let target = if naming { Language::En } else if req.target == Language::Auto {
         direction(&stats)
     } else { req.target };
-    let prompt = prompt(scene, req.mode, target, stats.lines > 1);
+    let mut prompt = prompt(scene, req.mode, target, stats.lines > 1);
+    if req.mode != Mode::Plain && !naming {
+        let key = format!("{scene:?}").to_lowercase();
+        if let Some(template) = req.templates.get(&key) {
+            let language = target.prompt_name();
+            let rule = template.replace("{{targetLanguage}}", language);
+            prompt = format!("风格偏好：{rule}\n以下任务和格式约束优先：\n{prompt}");
+        }
+    }
     Info { scene, target, prompt, protected: !naming && stats.lines == 0 }
 }
 
@@ -103,8 +141,29 @@ fn translated_lines(reply: &str, count: usize) -> Result<Vec<String>, String> {
     serde_json::from_str(raw.trim()).map_err(|_| "模型未保持多行结构，请重试或分段翻译".into())
 }
 
+fn matched_terms<'a>(cfg: &'a Settings, req: &Request, plan: &Plan, info: &Info) -> Vec<[&'a String; 2]> {
+    let mut terms = Vec::new();
+    if !cfg.terms.is_empty() && matches!(info.target, Language::Zh | Language::En) {
+        let naming = matches!(info.scene, Scene::Function | Scene::Variable);
+        let content = if naming { req.text.to_lowercase() } else { plan.texts.join("\n").to_lowercase() };
+        for [zh, en] in &cfg.terms {
+            let (from, to) = if info.target == Language::En { (zh,en) } else { (en,zh) };
+            if content.contains(&from.to_lowercase()) { terms.push([from, to]); }
+        }
+    }
+    terms
+}
+
+#[tauri::command]
+pub async fn match_preview(req: Request, app: tauri::AppHandle) -> Result<(Info, usize), String> {
+    let mut plan = Plan::default();
+    let info = prepare(&req, Some(&mut plan));
+    let count = matched_terms(&crate::config::settings(app)?, &req, &plan, &info).len();
+    Ok((info, count))
+}
+
 pub async fn run(req: Request, cfg: Settings, http: &reqwest::Client,
-    on_stage: tauri::ipc::Channel<&'static str>) -> Result<Output, String> {
+    on_stage: tauri::ipc::Channel<&'static str>, on_delta: Option<crate::client::Delta>) -> Result<Output, String> {
     if req.text.trim().is_empty() { return Err("请输入待翻译内容".into()); }
     let mut plan = Plan::default();
     let info = prepare(&req, Some(&mut plan));
@@ -112,14 +171,7 @@ pub async fn run(req: Request, cfg: Settings, http: &reqwest::Client,
     let naming = matches!(info.scene, Scene::Function | Scene::Variable);
     let profile = cfg.current()?;
     let key = profile.key("")?;
-    let mut terms = Vec::new();
-    if !cfg.terms.is_empty() {
-        let content = if naming { req.text.to_lowercase() } else { plan.texts.join("\n").to_lowercase() };
-        for [zh, en] in &cfg.terms {
-            let (from, to) = if info.target == Language::En { (zh,en) } else { (en,zh) };
-            if content.contains(&from.to_lowercase()) { terms.push([from, to]); }
-        }
-    }
+    let terms = matched_terms(&cfg, &req, &plan, &info);
     let count = plan.texts.len();
     let mut payload = json!({"terms": terms, "context": cfg.context});
     if naming { payload["text"] = json!(req.text); }
@@ -132,7 +184,17 @@ pub async fn run(req: Request, cfg: Settings, http: &reqwest::Client,
         payload["guidance"] = Value::String(advice);
     }
     let _ = on_stage.send("translation");
-    let reply = chat(http, profile, &key, &info.prompt, &payload.to_string()).await?;
+    // Stream live previews for all non-naming translations, restoring placeholders and JSON arrays on the fly.
+    let mut streamer = on_delta.filter(|_| !naming).map(|channel| {
+        let mut previewer = StreamPreviewer::new(&plan, count > 1);
+        move |chunk: &str| {
+            previewer.push(chunk, &mut |out| {
+                channel.send(out.to_owned()).map_err(|_| "输出窗口已关闭".to_owned())
+            })
+        }
+    });
+    let reply = crate::client::complete_with(http, profile, &key, &info.prompt, &payload.to_string(),
+        streamer.as_mut()).await?;
     let text = if naming {
         if !reply.starts_with(|c: char| c.is_ascii_lowercase()) || !reply.chars().all(|c| c.is_ascii_alphanumeric()) {
             return Err("模型没有返回单个有效的英文标识符，请重试".into());
@@ -147,6 +209,16 @@ pub async fn run(req: Request, cfg: Settings, http: &reqwest::Client,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn template_keeps_format_rules() {
+        let req: Request = serde_json::from_value(json!({"text":"# Setup\nHello world", "scene":"auto",
+            "mode":"smart","target":"zh","templates":{"docs":"预览 {{targetLanguage}}","text":"wrong"}})).unwrap();
+        let info = prepare(&req, None);
+        assert!(info.prompt.contains("预览 简体中文"));
+        assert!(!info.prompt.contains("wrong"));
+        assert!(info.prompt.contains("等长 JSON"));
+    }
 
     #[test]
     fn scene_and_language() {
@@ -173,7 +245,7 @@ mod tests {
             ("修复 userId", Scene::Function, Language::En, false),
             ("userId ${name}", Scene::Auto, Language::Zh, true),
         ] {
-            let req = Request { text: text.into(), scene, mode: Mode::Smart, target: Language::Auto };
+            let req = Request { text: text.into(), scene, mode: Mode::Smart, target: Language::Auto, templates: Default::default() };
             let preview = prepare(&req, None);
             let mut plan = Plan::default();
             let actual = prepare(&req, Some(&mut plan));
@@ -228,5 +300,43 @@ mod tests {
         assert_eq!(plan.texts, ["⟦0⟧ shows the current state"]);
         assert_eq!(plan.restore(source, vec!["⟦0⟧ 显示当前状态".into()]).unwrap(),
             source.replace("shows the current state", "显示当前状态"));
+    }
+
+    #[test]
+    fn supports_multiple_target_languages() {
+        for (code, expected) in [("ja", "日语"), ("ko", "韩语"), ("fr", "法语"), ("zh-tw", "繁体中文")] {
+            let req: Request = serde_json::from_value(json!({
+                "text": "Hello world", "scene": "auto", "mode": "smart", "target": code,
+                "templates": {"text": "目标：{{targetLanguage}}"}
+            })).unwrap();
+            let info = prepare(&req, None);
+            assert!(info.prompt.contains(expected), "missing {expected} for {code}");
+            assert!(info.prompt.contains(&format!("目标：{expected}")));
+        }
+    }
+
+    #[test]
+    fn stream_preview_restores_placeholders_and_multiline_json() {
+        // Single-line with split placeholder across chunks
+        let single = "Call `getUser()` and `save()` now";
+        let plan = Plan::new(single, Scene::Text);
+        let mut previewer = StreamPreviewer::new(&plan, false);
+        let mut out = String::new();
+        for chunk in ["现在调用 ⟦", "0", "⟧ 和 ⟦1⟧"] {
+            previewer.push(chunk, &mut |s| { out.push_str(s); Ok(()) }).unwrap();
+        }
+        previewer.flush(&mut |s| { out.push_str(s); Ok(()) }).unwrap();
+        assert_eq!(out, "现在调用 `getUser()` 和 `save()`");
+
+        // Multiline JSON array with code fence and placeholders
+        let md = "# Setup\n\n- Call `getUser()` now";
+        let plan = Plan::new(md, Scene::Docs);
+        let mut previewer = StreamPreviewer::new(&plan, true);
+        let mut out = String::new();
+        for chunk in ["```json\n[\"安", "装\", \"现在调用 ⟦0", "⟧ \\\"ok\\\"\"]\n```"] {
+            previewer.push(chunk, &mut |s| { out.push_str(s); Ok(()) }).unwrap();
+        }
+        previewer.flush(&mut |s| { out.push_str(s); Ok(()) }).unwrap();
+        assert_eq!(out, "安装\n现在调用 `getUser()` \"ok\"");
     }
 }
