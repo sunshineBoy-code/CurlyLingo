@@ -38,6 +38,7 @@
         <span role="status">{{ notice }}</span>
       </div>
       <div class="resultText" role="status" :class="{ problem: error }">
+        <strong v-if="warning" class="problem">{{ warning }}<br /></strong>
         <DocumentPreview v-if="partial && (action === 'pr' || action === 'error') && partial.length < 16000" :text="partial" readable class="streaming" />
         <template v-else-if="partial">{{ partial }}<i></i></template>
         <template v-else-if="busy"><LoaderCircle class="spin" /> {{ stage === 'analysis' ? '分析语境…' : '正在生成…' }}</template>
@@ -48,7 +49,7 @@
       </div>
       <footer v-if="output">
         <button class="primary" @click="copy"><Copy />{{ action === 'translate' ? '复制译文' : '复制结果' }}</button>
-        <button v-if="action === 'translate' && prefs.cache" class="quiet" @click="translate(true)">重新翻译</button>
+        <button v-if="action === 'translate' && (prefs.cache || warning)" class="quiet" @click="translate(true)">重新翻译</button>
         <button class="quiet" @click="showFull"><ExternalLink />查看全文</button>
       </footer>
       <footer v-else>
@@ -72,7 +73,7 @@ import { emitTo, type UnlistenFn } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { Pin, X, ArrowRight, Copy, ExternalLink, LoaderCircle } from 'lucide-vue-next'
 import { loadPreferences } from './preferences'
-import { addHistory } from './history'
+import { addHistory, changeHistory } from './history'
 import { languages, type Language as Locale } from './translate'
 import type { Stage } from './capsule'
 import mark from './mark.svg?no-inline'
@@ -102,6 +103,7 @@ const output = ref('')
 const parts = computed(() => output.value.split(/(\x60[^\x60\n]+\x60|\b[a-zA-Z_$][\w$]*\(\))/g))
 const error = ref('')
 const notice = ref('')
+const warning = ref('')
 const from = ref<Language>('auto')
 const to = ref<Language>('auto')
 const pinned = ref(false)
@@ -112,7 +114,7 @@ const cancel = () => invoke('cancel')
 const close = async () => { if (busy.value) await cancel(); await win.close() }
 const translate = async (refresh?: boolean | Event) => {
   if (busy.value || !source.value?.text) return
-  notice.value = error.value = output.value = ''
+  warning.value = notice.value = error.value = output.value = ''
   const id = action.value
   if (!id) return
   if (id === 'comment' && !dialect.value) { notice.value = '请先选择编程语言'; return }
@@ -131,27 +133,24 @@ const translate = async (refresh?: boolean | Event) => {
       output.value = (await execute(id,source.value.text,prompt,settings.stream,dialect.value,style)).text
       return
     }
-    const req = {text:source.value.text, scene:'auto', mode:settings.mode, target:to.value, templates}
+    const req = {text:source.value.text, scene:'auto', mode:settings.mode, source:from.value, target:to.value, templates}
     const result = await request(req,settings.stream,s => { stage.value = s },refresh === true)
-    to.value = result.info.target
-    if (from.value === to.value) from.value = 'auto'
+    warning.value = result.metrics.warning || ''
     output.value = result.text
     if (result.metrics.cached) notice.value = '来自内存缓存'
     else if (result.metrics.parallel) notice.value = '两段并发完成'
-    if (settings.history && !result.info.protected && result.text) {
-      addHistory({
-        source: source.value.text, output: result.text,
+    if (settings.history && !result.info.protected && result.text && !warning.value) {
+      const saved = await changeHistory(() => addHistory({
+        source: req.text, sourceLang: req.source, output: result.text,
         scene: result.info.scene, target: result.info.target, mode: settings.mode, from: 'quick',
-      })
+      }))
+      if (!saved) notice.value = '历史未保存'
     }
   } catch (e) { error.value = e === '已取消翻译' ? '已停止生成' : String(e) }
   finally { window.clearInterval(timer); busy.value = false }
 }
-const opposite = (v:Language) => v === 'auto' ? 'auto' : v === 'zh' ? 'en' : 'zh'
 const changeFrom = () => {
-  if (from.value !== 'auto' && (to.value === 'auto' || to.value === from.value)) {
-    to.value = opposite(from.value)
-  }
+  if (from.value === to.value) to.value = 'auto'
   translate()
 }
 const changeTo = () => {
@@ -165,7 +164,7 @@ const load = async () => {
   await pin(prefs.value.pin)
   from.value = 'auto'
   to.value = prefs.value.target
-  output.value = notice.value = ''
+  warning.value = output.value = notice.value = ''
   error.value = source.value.error
   dialect.value = detectCode(source.value.text)
   action.value = source.value.menu ? undefined : 'translate'
@@ -177,7 +176,7 @@ const copy = async () => {
 }
 const showFull = async () => {
   await invoke('show_main')
-  await emitTo('main','quick-full',{source:source.value?.text,output:output.value,title:action.value === 'translate' ? undefined : current.value?.name})
+  await emitTo('main','quick-full',{source:source.value?.text,output:output.value,title:warning.value || (action.value === 'translate' ? undefined : current.value?.name)})
   await close()
 }
 const openApp = async () => {

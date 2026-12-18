@@ -51,6 +51,7 @@ pub struct Request {
     text: String,
     scene: Scene,
     mode: Mode,
+    source: Option<Language>,
     target: Language,
     #[serde(default)]
     templates: std::collections::HashMap<String, String>,
@@ -58,6 +59,7 @@ pub struct Request {
 
 #[derive(Serialize)]
 pub struct Info {
+    source: Option<Language>,
     scene: Scene,
     target: Language,
     prompt: String,
@@ -77,8 +79,16 @@ fn detect(text: &str) -> Scene {
     RULES.iter().find(|(re, _)| re.is_match(s)).map_or(Scene::Text, |(_, scene)| *scene)
 }
 
-fn direction(stats: &TextStats) -> Language {
-    if stats.han > 0 && stats.han * 5 >= stats.latin { Language::En } else { Language::Zh }
+fn detect_source(stats: &TextStats) -> Option<Language> {
+    if stats.kana > 0 { return Some(Language::Ja); }
+    if stats.hangul > 0 { return Some(Language::Ko); }
+    if stats.cyrillic > 0 { return Some(Language::Ru); }
+    if stats.han > 0 && stats.han * 5 >= stats.latin { return Some(Language::Zh); }
+    None
+}
+
+fn direction(source: Option<Language>) -> Language {
+    if matches!(source, Some(Language::Zh | Language::ZhTw)) { Language::En } else { Language::Zh }
 }
 
 fn prompt(scene: Scene, mode: Mode, target: Language, multiple: bool) -> String {
@@ -114,8 +124,9 @@ fn prepare<'a>(req: &'a Request, plan: Option<&mut Plan<'a>>) -> Info {
     let scene = if req.scene == Scene::Auto { detect(&req.text) } else { req.scene };
     let naming = matches!(scene, Scene::Function | Scene::Variable);
     let stats = if naming { TextStats::default() } else { Plan::scan(&req.text, scene, plan) };
+    let source = req.source.filter(|s| *s != Language::Auto).or_else(|| detect_source(&stats));
     let target = if naming { Language::En } else if req.target == Language::Auto {
-        direction(&stats)
+        direction(source)
     } else { req.target };
     let mut prompt = prompt(scene, req.mode, target, stats.lines > 1);
     if matches!(req.mode, Mode::Smart | Mode::Deep) && !naming {
@@ -126,7 +137,12 @@ fn prepare<'a>(req: &'a Request, plan: Option<&mut Plan<'a>>) -> Info {
             prompt = format!("风格偏好：{rule}\n以下任务和格式约束优先：\n{prompt}");
         }
     }
-    Info { scene, target, prompt, protected: !naming && stats.lines == 0 }
+    if !naming {
+        if let Some(lang) = req.source.filter(|s| *s != Language::Auto) {
+            prompt.push_str(&format!("原文语言为{}。", lang.prompt_name()));
+        }
+    }
+    Info { source, scene, target, prompt, protected: !naming && stats.lines == 0 }
 }
 
 #[tauri::command]
@@ -169,6 +185,7 @@ pub async fn match_preview(req: Request, app: tauri::AppHandle) -> Result<(Info,
 
 #[derive(Default, Serialize)]
 pub struct Metrics {
+    warning: Option<String>,
     cached: bool,
     parallel: bool,
     prepare: u64,
@@ -179,7 +196,24 @@ pub struct Metrics {
 }
 
 type Entries = std::collections::VecDeque<(String, String)>;
-static CACHE: std::sync::Mutex<Entries> = std::sync::Mutex::new(Entries::new());
+#[derive(Default)]
+struct Cache {
+    generation: u64,
+    entries: Entries,
+}
+
+impl Cache {
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    fn store(&mut self, generation: u64, key: String, text: &str) {
+        if generation == self.generation { remember(&mut self.entries, key, text); }
+    }
+}
+
+static CACHE: LazyLock<std::sync::Mutex<Cache>> = LazyLock::new(Default::default);
 
 #[tauri::command]
 pub fn clear_cache() { CACHE.lock().unwrap().clear(); }
@@ -202,11 +236,21 @@ fn split_at(lines: &[String]) -> Option<usize> {
     Some((mid + 1).clamp(2, lines.len() - 2))
 }
 
+fn combine_parts(a: Result<String, String>, b: Result<String, String>) -> Result<(String, Option<String>), String> {
+    match (a, b) {
+        (Ok(a), Ok(b)) => Ok((a + &b, None)),
+        (Ok(a), Err(e)) => Ok((a, Some(format!("仅第一段成功。第二段失败：{e}")))),
+        (Err(e), Ok(b)) => Ok((b, Some(format!("仅第二段成功。第一段失败：{e}")))),
+        (Err(a), Err(b)) => Err(format!("第一段失败：{a}。第二段失败：{b}")),
+    }
+}
+
 pub async fn run(req: Request, options: crate::client::Options, cfg: Settings, http: &reqwest::Client,
     on_stage: tauri::ipc::Channel<&'static str>, on_delta: Option<crate::client::Delta>) -> Result<Output, String> {
     use std::time::Instant;
     use crate::client::complete;
     let start = Instant::now();
+    let generation = CACHE.lock().unwrap().generation;
     let mut metrics = Metrics::default();
     if req.text.trim().is_empty() { return Err("请输入待翻译内容".into()); }
     let mut plan = Plan::default();
@@ -223,10 +267,10 @@ pub async fn run(req: Request, options: crate::client::Options, cfg: Settings, h
     metrics.parallel = split.is_some();
     let cache_key = if options.cache && req.text.len() <= 16384 {
         let id = json!([profile.id, profile.base_url, profile.model, options.thinking_for(profile), req.mode,
-            info.scene, info.target, info.prompt, req.text, payload, split]).to_string();
+            req.source, info.scene, info.target, info.prompt, req.text, payload, split]).to_string();
         if !options.refresh {
-            let entries = CACHE.lock().unwrap();
-            if let Some((_, text)) = entries.iter().find(|(k, _)| k == &id) {
+            let cache = CACHE.lock().unwrap();
+            if let Some((_, text)) = cache.entries.iter().find(|(k, _)| k == &id) {
                 metrics.cached = true;
                 metrics.prepare = millis(start);
                 return Ok(Output { text: text.clone(), info, metrics });
@@ -258,16 +302,22 @@ pub async fn run(req: Request, options: crate::client::Options, cfg: Settings, h
     let input = payload.to_string();
     let sent = Instant::now();
     let values = if let (Some(mid), Some(other)) = (split, second) {
-        let (a, b) = tokio::try_join!(
+        let (a, b) = tokio::join!(
             complete(http, profile, &key, &info.prompt, &input, None, thinking),
             complete(http, profile, &key, &info.prompt, &other, None, thinking)
-        )?;
+        );
         metrics.request = millis(sent);
-        let mut first = translated_lines(&a, mid)?;
-        let last = translated_lines(&b, count - mid)?;
-        if first.len() != mid || last.len() != count - mid { return Err("分段译文行数不一致，请关闭并发后重试".into()); }
-        first.extend(last);
-        first
+        let part = |reply: Result<String, String>, range: std::ops::Range<usize>| {
+            let lines = translated_lines(&reply?, range.len())?;
+            plan.restore_part(&req.text, lines, range)
+        };
+        let (text, warning) = combine_parts(part(a, 0..mid), part(b, mid..count))?;
+        metrics.warning = warning;
+        metrics.restore = millis(sent).saturating_sub(metrics.request);
+        if metrics.warning.is_none() {
+            if let Some(id) = cache_key { CACHE.lock().unwrap().store(generation, id, &text); }
+        }
+        return Ok(Output { text, info, metrics });
     } else {
         let mut first = None;
         let mut streamer = on_delta.filter(|_| !naming).map(|channel| {
@@ -302,13 +352,32 @@ pub async fn run(req: Request, options: crate::client::Options, cfg: Settings, h
         plan.restore(&req.text, values)?
     };
     metrics.restore = millis(sent).saturating_sub(metrics.request);
-    if let Some(id) = cache_key { remember(&mut CACHE.lock().unwrap(), id, &text); }
+    if let Some(id) = cache_key { CACHE.lock().unwrap().store(generation, id, &text); }
     Ok(Output { text, info, metrics })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_stale_results() {
+        let mut cache = Cache::default();
+        let old = cache.generation;
+        cache.clear();
+        cache.store(old, "old".into(), "stale");
+        assert!(cache.entries.is_empty());
+    }
+
+    #[test]
+    fn keeps_successful_part() {
+        let input = "Hello\r\nNext\r\n\r\nLast\r\nDone";
+        let plan = Plan::new(input, Scene::Text);
+        let last = plan.restore_part(input, plan.texts[2..].to_vec(), 2..4);
+        let (text, warning) = combine_parts(Err("failed".into()), last).unwrap();
+        assert_eq!(text, "Last\r\nDone");
+        assert!(warning.is_some());
+    }
 
     #[test]
     fn fast_mode_preserves_format_without_extra_template() {
@@ -364,7 +433,7 @@ mod tests {
             ("Retry after timeout", Scene::Text),
         ] { assert_eq!(detect(text), expected); }
         let plan = Plan::new("fix(auth): 修复 refreshToken 超时", Scene::Commit);
-        assert_eq!(direction(&Plan::scan("fix(auth): 修复 refreshToken 超时", Scene::Commit, None)), Language::En);
+        assert_eq!(direction(detect_source(&Plan::scan("fix(auth): 修复 refreshToken 超时", Scene::Commit, None))), Language::En);
         assert_eq!(plan.restore("fix(auth): 修复 refreshToken 超时", vec!["fix ⟦0⟧ timeout".into()]).unwrap(), "fix(auth): fix refreshToken timeout");
     }
 
@@ -377,7 +446,7 @@ mod tests {
             ("修复 userId", Scene::Function, Language::En, false),
             ("userId ${name}", Scene::Auto, Language::Zh, true),
         ] {
-            let req = Request { text: text.into(), scene, mode: Mode::Smart, target: Language::Auto, templates: Default::default() };
+            let req = Request { text: text.into(), source: None, scene, mode: Mode::Smart, target: Language::Auto, templates: Default::default() };
             let preview = prepare(&req, None);
             let mut plan = Plan::default();
             let actual = prepare(&req, Some(&mut plan));

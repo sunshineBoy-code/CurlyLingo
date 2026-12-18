@@ -63,7 +63,7 @@
           </div>
           <p class="hint"><LockKeyhole />密钥保存在 Windows 凭据管理器。翻译内容会发送至所选接口。</p>
           <div v-if="confirmDelete" class="confirm">
-            确认删除这个接口及其密钥？
+            确认删除这个接口及其密钥？绑定它的功能将改为跟随当前接口。
             <button class="link" @click="confirmDelete = false">取消</button>
             <button class="danger" :disabled="working" @click="remove">确认删除</button>
           </div>
@@ -117,6 +117,7 @@ import {
   ArrowLeft, BookOpen, Boxes, Check, ChevronDown, Eye, EyeOff, FileCode2, LoaderCircle, LockKeyhole,
   Plus, Radio, RefreshCw, Search, Settings2, X,
 } from 'lucide-vue-next'
+import { loadPreferences } from './preferences'
 import { deleteProfile, languages, listModels, saveProfile, saveProject, scenes, testProfile } from './translate'
 import type { Info, Mode, Profile, Settings, Tab } from './translate'
 
@@ -219,7 +220,7 @@ const execute = async (action: () => Promise<Settings | void>) => {
   } catch (e) { message.value = String(e) }
   finally { submitting.value = false }
 }
-const test = () => execute(() => testProfile(draft.value, key.value))
+const test = () => execute(() => testProfile(draft.value, key.value, loadPreferences().thinking[draft.value.id] || ''))
 const remove = () => execute(() => deleteProfile(draft.value.id))
 const save = () => execute(async () => {
   if (props.tab === 'api') return saveProfile(draft.value, key.value)

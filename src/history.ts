@@ -3,6 +3,7 @@ import type { Language, Mode, Scene } from './translate'
 export interface HistoryEntry {
   id: string
   source: string
+  sourceLang?: Language | 'auto'
   output: string
   scene: Scene
   target: Language
@@ -60,9 +61,10 @@ export const addHistory = (
     latestUnpinned.source === entry.source &&
     latestUnpinned.output === entry.output &&
     latestUnpinned.target === entry.target &&
-    latestUnpinned.scene === entry.scene
+    latestUnpinned.scene === entry.scene &&
+    (latestUnpinned.sourceLang ?? 'auto') === (entry.sourceLang ?? 'auto')
   ) {
-    items[items.indexOf(latestUnpinned)] = { ...latestUnpinned, time: Date.now() }
+    items[items.indexOf(latestUnpinned)] = { ...entry, id: latestUnpinned.id, time: Date.now() }
     saveHistory(items, storage)
     return items
   }
@@ -76,6 +78,15 @@ export const addHistory = (
   const trimmed = [...pinned, next, ...unpinned.slice(0, Math.max(0, max - 1))]
   saveHistory(trimmed, storage)
   return trimmed
+}
+
+// Web Locks serialize read-modify-write across the main and quick WebViews.
+export const changeHistory = async (change: () => HistoryEntry[], locks = navigator.locks) => {
+  try {
+    return await locks.request('curlylingo-history', change)
+  } catch {
+    return null
+  }
 }
 
 export const togglePin = (id: string, storage?: StorageLike): HistoryEntry[] => {

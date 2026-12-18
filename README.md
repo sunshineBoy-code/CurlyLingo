@@ -2,7 +2,7 @@
 
 译小卷（原名 DevTranslate）是面向开发者的 Windows 中英翻译工具。粘贴 README、代码注释、Git 提交信息或报错，译小卷会识别场景、保护代码格式，再通过你选择的 OpenAI 兼容接口翻译。
 
-[下载 Windows x64 安装包](https://github.com/sunshineBoy-code/CurlyLingo/releases/download/1.4.0/CurlyLingo_1.4.0_x64-setup.exe) · [全部版本与校验文件](https://github.com/sunshineBoy-code/CurlyLingo/releases) · [反馈问题](https://github.com/sunshineBoy-code/CurlyLingo/issues) · [MIT 许可](LICENSE)
+[下载 Windows x64 安装包](https://github.com/sunshineBoy-code/CurlyLingo/releases/download/1.4.1/CurlyLingo_1.4.1_x64-setup.exe) · [全部版本与校验文件](https://github.com/sunshineBoy-code/CurlyLingo/releases) · [反馈问题](https://github.com/sunshineBoy-code/CurlyLingo/issues) · [MIT 许可](LICENSE)
 
 ![译小卷翻译 Markdown 文档，保留标题层级、行内代码和 TypeScript 代码块](docs/preview.png)
 

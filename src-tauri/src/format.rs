@@ -49,6 +49,9 @@ pub struct TextStats {
     pub lines: usize,
     pub han: usize,
     pub latin: usize,
+    pub kana: usize,
+    pub hangul: usize,
+    pub cyrillic: usize,
 }
 
 // Parse source offsets instead of rendering Markdown again. Only prose can be edited.
@@ -134,6 +137,9 @@ impl<'a> Plan<'a> {
             let mut has_text = false;
             for c in masked.chars() {
                 if c.is_ascii_alphabetic() { stats.latin += 1; }
+                else if ('ぁ'..='ヿ').contains(&c) { stats.kana += 1; }
+                else if ('가'..='힣').contains(&c) { stats.hangul += 1; }
+                else if ('Ѐ'..='ӿ').contains(&c) { stats.cyrillic += 1; }
                 else if ('\u{3400}'..='\u{9fff}').contains(&c) { stats.han += 1; }
                 if !has_text { has_text = c.is_alphabetic(); }
             }
@@ -159,10 +165,17 @@ impl<'a> Plan<'a> {
     }
 
     pub fn restore(&self, source: &str, values: Vec<String>) -> Result<String, String> {
-        if values.len() != self.lines.len() { return Err("译文行数不一致，请重试或分段翻译".into()); }
-        let mut result = String::with_capacity(source.len());
-        let mut pos = 0;
-        for (line, value) in self.lines.iter().zip(values) {
+        self.restore_part(source, values, 0..self.lines.len())
+    }
+
+    pub fn restore_part(&self, source: &str, values: Vec<String>, range: Range<usize>) -> Result<String, String> {
+        let start = if range.start == 0 { 0 } else { self.lines[range.start].range.start };
+        let end = self.lines.get(range.end).map_or(source.len(), |line| line.range.start);
+        let lines = &self.lines[range];
+        if values.len() != lines.len() { return Err("译文行数不一致，请重试或分段翻译".into()); }
+        let mut result = String::with_capacity(end - start);
+        let mut pos = start;
+        for (line, value) in lines.iter().zip(values) {
             let value = value.trim();
             const INVALID: &str = "模型改变了代码占位符或换行，已拦截该译文。请重试或分段翻译";
             if value.is_empty() || value.contains(['\r', '\n']) || value.starts_with("\x60\x60\x60") {
@@ -182,7 +195,7 @@ impl<'a> Plan<'a> {
             result.push_str(&value[last..]);
             pos = line.range.end;
         }
-        result.push_str(&source[pos..]);
+        result.push_str(&source[pos..end]);
         Ok(result)
     }
 }

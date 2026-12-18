@@ -25,6 +25,17 @@ export const loadPreferences = (): Preferences => {
   }
   return { ...defaults(), ...saved }
 }
+export const pruneProfiles = (prefs: Preferences, profiles: { id: string }[]) => {
+  const ids = new Set(profiles.map(p => p.id))
+  let changed = false
+  for (const [scope, id] of Object.entries(prefs.routes)) {
+    if (id && !ids.has(id)) { delete prefs.routes[scope]; changed = true }
+  }
+  for (const id of Object.keys(prefs.thinking)) {
+    if (!ids.has(id)) { delete prefs.thinking[id]; changed = true }
+  }
+  return changed
+}
 export const bindKeys = (prefs: Preferences, startup = false) =>
   invoke<string[]>('set_shortcuts', { keys: prefs.shortcuts ? prefs.keys : [], startup })
 export const shortcutText = (event: KeyboardEvent) => {
