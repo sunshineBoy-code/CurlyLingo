@@ -7,7 +7,7 @@
       </header>
       <div class="body">
         <div v-if="!enabled" class="banner">
-          <span>翻译历史默认关闭，仅保存在本机。开启后将自动记录主窗口和划词翻译结果。</span>
+          <span>翻译历史默认关闭，仅保存在本机。开启后将自动记录主窗口和剪贴板翻译结果。</span>
           <button class="primary" @click="emit('enable')">立即开启</button>
         </div>
         <div class="toolbar">

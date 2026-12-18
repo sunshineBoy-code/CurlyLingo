@@ -31,7 +31,7 @@
       @close-settings="closeDialog?.settings()" @leave="center = false" @saved="saved" />
     <main v-show="!center">
       <div v-show="dev" class="toolArea">
-        <DeveloperTools :rules="rules" :stream="prefs.stream" ref="tools" :busy="busy" @submit="submit" @configure="panel = 'api'"
+        <DeveloperTools :mode="mode" :rules="rules" :stream="prefs.stream" ref="tools" :busy="busy" @submit="submit" @configure="panel = 'api'"
           @message="status = $event" @reset="resetTask" />
       </div>
       <div v-show="!dev" class="controls">
@@ -45,7 +45,7 @@
           <label class="choice scene" :class="{ disabled: busy }">
             <ScanLine />{{ scenes[scene] }}<ChevronDown class="caret" />
             <select v-model="scene" aria-label="翻译场景" :disabled="busy">
-              <option v-for="(label, id) in scenes" :key="id" :value="id">{{ label }}</option>
+              <option v-for="(label, id) in translationScenes" :key="id" :value="id">{{ label }}</option>
             </select>
           </label>
           <button class="outline project" :disabled="busy" @click="panel = 'project'">
@@ -60,15 +60,15 @@
       <div v-show="!dev" class="workspace">
         <section class="editor">
           <div class="editTop">
-            <label class="choice language" :class="{ disabled: naming || busy }">
+            <label class="choice language" :class="{ disabled: busy }">
               {{ sourceLang === 'auto' ? '自动检测' : languages[sourceLang] }}
               <ChevronDown class="caret" />
-              <select v-model="sourceLang" aria-label="源语言" :disabled="busy || naming">
+              <select v-model="sourceLang" aria-label="源语言" :disabled="busy">
                 <option value="auto">自动检测</option>
                 <option v-for="(label, code) in languages" :key="code" :value="code">{{ label }}</option>
               </select>
             </label>
-            <span v-if="hasInput && !naming && sourceLang === 'auto' && info && !info.protected" class="tag">
+            <span v-if="hasInput && sourceLang === 'auto' && info && !info.protected" class="tag">
               {{ languages[opposite(info.target)] }}
             </span>
             <button v-if="input" class="quiet" :disabled="busy" aria-label="清空原文" @click="clear"><Trash2 />清空</button>
@@ -77,7 +77,7 @@
           <DocumentPreview v-if="formatted" :text="input" aria-label="原文预览，按回车编辑" tabindex="0"
             @click="editPreview" @keydown.enter.exact.prevent="editSource()" @keydown.ctrl.enter.prevent="submit" />
           <textarea v-show="!formatted" ref="editor" v-model="input" aria-label="原文" :readonly="busy"
-            :placeholder="naming ? '描述用途，例如「获取当前用户权限」' : '输入或粘贴要翻译的内容…'"
+            placeholder="输入或粘贴要翻译的内容…"
             spellcheck="false" @keydown.ctrl.enter.prevent="submit"></textarea>
           <div class="editBottom">
             <span v-if="hasInput && info"><ScanLine v-if="!canPreview" />{{ scenes[info.scene] }}</span>
@@ -90,13 +90,13 @@
           </div>
         </section>
 
-        <button class="swap" :disabled="busy || naming" aria-label="交换语言和译文" @click="swap"><ArrowLeftRight /></button>
+        <button class="swap" :disabled="busy" aria-label="交换语言和译文" @click="swap"><ArrowLeftRight /></button>
 
         <section class="editor result">
           <div class="editTop">
-            <label class="choice language" :class="{ disabled: busy || naming }">
-              {{ naming ? '英文标识符' : languages[target] }}<ChevronDown v-if="!naming" class="caret" />
-              <select :value="target" aria-label="目标语言" :disabled="busy || naming"
+            <label class="choice language" :class="{ disabled: busy }">
+              {{ languages[target] }}<ChevronDown class="caret" />
+              <select :value="target" aria-label="目标语言" :disabled="busy"
                 @change="chooseTarget(($event.target as HTMLSelectElement).value as Language)">
                 <option v-for="(label, code) in languages" :key="code" :value="code">{{ label }}</option>
               </select>
@@ -120,11 +120,11 @@
             </template>
             <template v-else>
               <img :src="mark" alt="" />
-              <span>{{ naming ? '命名建议将在这里显示' : '译文将在这里显示' }}</span>
+              <span>译文将在这里显示</span>
             </template>
           </div>
           <div class="editBottom">
-            <span class="safe"><ShieldCheck />{{ naming ? '英文驼峰命名' : '代码格式保护' }}</span>
+            <span class="safe"><ShieldCheck />代码格式保护</span>
             <span>{{ output.length.toLocaleString() }} 字符</span>
           </div>
         </section>
@@ -152,7 +152,7 @@
           <component :is="tools?.icon" />{{ tools?.tool.action }}<kbd>Ctrl ↵</kbd>
         </button>
         <button v-else class="primary translate" @click="submit">
-          <Languages />{{ naming ? '生成命名' : '翻译' }}<kbd>Ctrl ↵</kbd>
+          <Languages />翻译<kbd>Ctrl ↵</kbd>
         </button>
       </footer>
     </main>
@@ -163,7 +163,7 @@
         <div class="body"><small>原文</small><pre>{{ detail?.source }}</pre><small>{{ detail?.title ? '生成结果' : '译文' }}</small><pre>{{ detail?.output }}</pre></div>
       </article>
     </dialog>
-    <SettingsDialog v-if="panel" :tab="panel" :config="cfg" :info="info" :mode="mode" :tool-prompt="dev ? tools?.prompt : undefined"
+    <SettingsDialog v-if="panel" :tab="panel" :config="cfg" :info="dev ? namingInfo : info" :mode="mode" :tool-prompt="dev ? tools?.prompt : undefined"
       :readonly="busy" @update="cfg = $event" @close="panel = null" />
     <HistoryDialog v-if="showHistory" :enabled="prefs.history" @close="showHistory = false"
       @use="useHistoryItem" @enable="enableHistory" @changed="historyCount = $event" />
@@ -193,8 +193,8 @@ import SettingsDialog from './SettingsDialog.vue'
 import UpdatePanel from './UpdatePanel.vue'
 import { addHistory, loadHistory, type HistoryEntry } from './history'
 import mark from './mark.svg?no-inline'
-import { fetchSettings, languages, scenes, selectProfile } from './translate'
-import type { Info, Language, Mode, Scene, Settings, Tab } from './translate'
+import { fetchSettings, languages, scenes, translationScenes, selectProfile } from './translate'
+import type { Info, Language, Mode, Settings, Tab } from './translate'
 
 const appName = document.title
 const night = ref(localStorage.getItem('theme') === 'night')
@@ -236,12 +236,11 @@ const saved = (next: Preferences, previous: Preferences, rebound: boolean) => {
   status.value = '设置已保存'
   if (rebound) warning.value = ''
 }
-const scene = ref<Scene>('auto')
+const scene = ref<keyof typeof translationScenes>('auto')
 const sourceLang = ref<Language | 'auto'>('auto')
 const targetLang = ref<Language | 'auto'>('auto')
 const showHistory = ref(false)
 const historyCount = ref(loadHistory().length)
-const naming = computed(() => scene.value === 'function' || scene.value === 'variable')
 const opposite = (language: Language): Language => language === 'en' ? 'zh' : 'en'
 const input = ref('')
 const hasInput = computed(() => /\S/.test(input.value))
@@ -299,16 +298,16 @@ const showConflicts = (conflicts: string[]) => {
 const shortcut = async (index: number) => {
   if (settingsCenter.value?.recordShortcut(index)) return
   if (index === 0) return invoke('show_main')
-  if (index === 3) { if (!changing.value) await toggle(); return }
+  if (index === 2) { if (!changing.value) await toggle(); return }
   if (opening) return
   opening = true
-  try { await invoke('open_quick', { clipboard: index === 2, menu: index === 4 }) }
+  try { await invoke('open_quick', { menu: index === 3 }) }
   catch (e) { status.value = String(e); await invoke('show_main') }
   finally { opening = false }
 }
 onMounted(async () => {
   listeners.push(await win.listen<number>('shortcut', ({ payload }) => shortcut(payload)))
-  listeners.push(await win.listen('translate-clipboard', () => shortcut(2)))
+  listeners.push(await win.listen('translate-clipboard', () => shortcut(1)))
   listeners.push(await win.listen<Detail>('quick-full', ({payload}) => {
     detail.value = payload
     full.value?.showModal()
@@ -358,7 +357,16 @@ const analyze = () => {
     return undefined
   })
 }
+const namingInfo = ref<Info>()
 const showPrompt = async () => {
+  const req = dev.value && tools.value?.namingRequest
+  if (req) {
+    try {
+      const result = await invoke<Info>('analyze', { req })
+      if (!dev.value || tools.value?.namingRequest !== req) return
+      namingInfo.value = result
+    } catch (e) { status.value = String(e); return }
+  }
   if (dev.value || await analyze()) panel.value = 'prompt'
 }
 
@@ -389,6 +397,12 @@ const enableHistory = () => {
 }
 const useHistoryItem = async (item: HistoryEntry) => {
   showHistory.value = false
+  if (item.scene === 'variable' || item.scene === 'function') {
+    dev.value = true
+    await tools.value?.restoreName(item.scene, item.source, item.output)
+    status.value = '已从历史记录回填'
+    return
+  }
   dev.value = false
   sourceLang.value = 'auto'
   targetLang.value = item.target
@@ -461,6 +475,12 @@ const generate = async () => {
   snapshot.value = { state: 'working', start, tool }
   try {
     const text = await workspace.generate()
+    const naming = workspace.namingRequest
+    if (naming && prefs.value.history && text) {
+      historyCount.value = addHistory({
+        source: naming.text, output: text, scene: naming.scene, target: 'en', mode: naming.mode, from: 'main',
+      }).length
+    }
     const elapsed = Date.now() - start
     status.value = '用时 ' + (elapsed / 1000).toFixed(1) + ' 秒'
     snapshot.value = { state: 'done', text, elapsed, tool }

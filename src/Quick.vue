@@ -9,9 +9,9 @@
     <section>
       <header data-tauri-drag-region>
         <img :src="mark" alt="" />
-        <strong>{{ source?.menu ? current?.name || '划词 AI 菜单' : source?.clipboard ? '剪贴板翻译' : '划词翻译' }}</strong>
+        <strong>{{ source?.menu ? current?.name || '划词 AI 菜单' : '剪贴板翻译' }}</strong>
         <template v-if="prefs.shortcuts && !source?.menu">
-          <template v-for="(key,i) in prefs.keys[source?.clipboard ? 2 : 1].split('+')" :key="i">
+          <template v-for="(key,i) in prefs.keys[1].split('+')" :key="i">
             <span v-if="i">+</span><kbd>{{ key }}</kbd>
           </template>
         </template>
@@ -48,7 +48,6 @@
       </div>
       <footer v-if="output">
         <button class="primary" @click="copy"><Copy />{{ action === 'translate' ? '复制译文' : '复制结果' }}</button>
-        <button v-if="prefs.replace && !source?.clipboard && action === 'translate'" class="outline" :disabled="!source?.editable || replacing" @click="replace"><ArrowLeftRight />替换原文</button>
         <button class="quiet" @click="showFull"><ExternalLink />查看全文</button>
       </footer>
       <footer v-else>
@@ -66,11 +65,11 @@ import { useGeneration, makePrompt } from './generation'
 import { rulesFor } from './prompts'
 import DocumentPreview from './DocumentPreview.vue'
 import { detectCode, dialects, stylesFor, type Tool } from './developer'
-import { Clipboard, Languages, WandSparkles, CodeXml, GitPullRequest, Bug, Square } from 'lucide-vue-next'
+import { Clipboard, WandSparkles, CodeXml, GitPullRequest, Bug, Square } from 'lucide-vue-next'
 import { invoke } from '@tauri-apps/api/core'
 import { emitTo, type UnlistenFn } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Pin, X, ArrowRight, ArrowLeftRight, Copy, ExternalLink, LoaderCircle } from 'lucide-vue-next'
+import { Pin, X, ArrowRight, Copy, ExternalLink, LoaderCircle } from 'lucide-vue-next'
 import { loadPreferences } from './preferences'
 import { addHistory } from './history'
 import { languages, type Language as Locale } from './translate'
@@ -79,7 +78,6 @@ import mark from './mark.svg?no-inline'
 
 type Language = Locale | 'auto'
 const actions = [
-  { id:'translate', name:'翻译选中文本', icon:Languages },
   { id:'polish', name:'英文润色', icon:WandSparkles },
   { id:'comment', name:'生成代码注释', icon:CodeXml },
   { id:'error', name:'解释报错', icon:Bug },
@@ -94,7 +92,7 @@ let timer: number
 const { partial, translate: request, execute } = useGeneration()
 const choose = (id:Action) => { action.value = id; translate() }
 const clipboard = () => emitTo('main','translate-clipboard')
-type Source = {menu:boolean; text:string; clipboard:boolean; editable:boolean; error:string}
+type Source = {menu:boolean; text:string; error:string}
 const win = getCurrentWindow()
 const prefs = ref(loadPreferences())
 const night = ref(localStorage.getItem('theme') === 'night')
@@ -107,7 +105,6 @@ const from = ref<Language>('auto')
 const to = ref<Language>('auto')
 const pinned = ref(false)
 const busy = ref(false)
-const replacing = ref(false)
 const stage = ref<Stage>('translation')
 const pin = async (value:boolean) => { await win.setAlwaysOnTop(value); pinned.value = value }
 const cancel = () => invoke('cancel')
@@ -144,7 +141,6 @@ const translate = async () => {
         scene: result.info.scene, target: result.info.target, mode: settings.mode, from: 'quick',
       })
     }
-    if (!source.value.editable && !source.value.clipboard && prefs.value.replace) notice.value = '只读选区'
   } catch (e) { error.value = e === '已取消翻译' ? '已停止生成' : String(e) }
   finally { window.clearInterval(timer); busy.value = false }
 }
@@ -175,12 +171,6 @@ const load = async () => {
 const copy = async () => {
   try { await navigator.clipboard.writeText(output.value); notice.value = '已复制' }
   catch { notice.value = '复制失败，请手动复制' }
-}
-const replace = async () => {
-  replacing.value = true
-  try { await invoke('replace_selection',{original:source.value?.text,output:output.value}); await close() }
-  catch (e) { notice.value = String(e); await win.setFocus() }
-  finally { replacing.value = false }
 }
 const showFull = async () => {
   await invoke('show_main')

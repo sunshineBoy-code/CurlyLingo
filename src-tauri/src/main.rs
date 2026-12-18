@@ -143,7 +143,7 @@ fn main() {
         .manage(AppState { http: client::http(), tasks: Mutex::new(HashMap::new()) })
         .invoke_handler(tauri::generate_handler![
             translate, generate, cancel, translation::analyze, translation::match_preview, client::test_profile, client::list_models,
-            shortcuts::set_shortcuts, quick::open_quick, quick::quick_data, quick::replace_selection,
+            shortcuts::set_shortcuts, quick::open_quick, quick::quick_data,
             capsule::set_capsule, capsule::layout_capsule,
             tray::show_main, tray::close_main, config::save_close_action,
             updates::check_update, updates::download_update, updates::install_update,

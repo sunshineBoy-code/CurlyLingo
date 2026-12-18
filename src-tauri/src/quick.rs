@@ -1,9 +1,9 @@
-use std::{sync::Mutex, thread, time::Duration};
+use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows::Win32::{
     Foundation::{HGLOBAL, HWND, LPARAM, WPARAM},
     System::{Com::*, DataExchange::*, Memory::*},
-    UI::{Accessibility::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+    UI::{Accessibility::*, WindowsAndMessaging::*},
 };
 
 const LIMIT: usize = 32000;
@@ -15,17 +15,7 @@ pub struct Current(Mutex<Option<Source>>);
 pub struct Source {
     text: String,
     error: String,
-    clipboard: bool,
     menu: bool,
-    editable: bool,
-    #[serde(skip)]
-    target: usize,
-    #[serde(skip)]
-    pid: u32,
-    #[serde(skip)]
-    control: usize,
-    #[serde(skip)]
-    offset: u32,
 }
 
 pub fn clear(app: &AppHandle) {
@@ -52,7 +42,7 @@ unsafe fn edit_message(hwnd: HWND, msg: u32, w: usize, l: isize) -> Result<usize
     Ok(value)
 }
 
-fn edit_text(hwnd: HWND) -> Result<(String,bool,u32), &'static str> {
+fn edit_text(hwnd: HWND) -> Result<String, &'static str> {
     unsafe {
         let style = GetWindowLongW(hwnd, GWL_STYLE);
         if style & ES_PASSWORD != 0 || edit_message(hwnd, 0x00d2, 0, 0)? != 0 { return Err(NO_SELECTION); }
@@ -65,15 +55,15 @@ fn edit_text(hwnd: HWND) -> Result<(String,bool,u32), &'static str> {
         let mut buf = vec![0u16; end as usize + 1];
         let n = edit_message(hwnd, WM_GETTEXT, buf.len(), buf.as_mut_ptr() as isize)?;
         if n < end as usize { return Err(NO_SELECTION); }
-        Ok((String::from_utf16_lossy(&buf[start as usize..end as usize]), style & ES_READONLY == 0, start))
+        Ok(String::from_utf16_lossy(&buf[start as usize..end as usize]))
     }
 }
 
-fn selection() -> Result<(String, bool), &'static str> {
+fn selection() -> Result<String, &'static str> {
     // Called only on a blocking worker. Release all UI Automation interfaces before COM.
     unsafe {
         CoInitializeEx(None, COINIT_MULTITHREADED).ok().map_err(|_| NO_SELECTION)?;
-        let read = || -> windows::core::Result<(String,bool)> {
+        let read = || -> windows::core::Result<String> {
             let api: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
             let el = api.GetFocusedElement()?;
             if el.CurrentIsPassword()?.as_bool() { return Ok(Default::default()); }
@@ -82,9 +72,7 @@ fn selection() -> Result<(String, bool), &'static str> {
             if ranges.Length()? != 1 { return Ok(Default::default()); }
             let range = ranges.GetElement(0)?;
             let text = range.GetText(LIMIT as i32 + 1)?.to_string();
-            let editable = range.GetAttributeValue(UIA_IsReadOnlyAttributeId)
-                .and_then(|v| bool::try_from(&v)).ok() == Some(false);
-            Ok((text, editable))
+            Ok(text)
         };
         let result = read();
         CoUninitialize();
@@ -92,7 +80,7 @@ fn selection() -> Result<(String, bool), &'static str> {
     }
 }
 
-fn clipboard_text() -> Result<(String,bool), &'static str> {
+fn clipboard_text() -> Result<String, &'static str> {
     let empty = "剪贴板中没有可翻译的文本";
     unsafe {
         OpenClipboard(None).map_err(|_| "剪贴板正忙，请重试")?;
@@ -105,37 +93,33 @@ fn clipboard_text() -> Result<(String,bool), &'static str> {
             let end = data.iter().position(|&v| v == 0).unwrap_or(len);
             let text = String::from_utf16_lossy(&data[..end]);
             let _ = GlobalUnlock(mem);
-            Ok((text, false))
+            Ok(text)
         })();
         let _ = CloseClipboard();
         result
     }
 }
 
-fn capture(clipboard: bool) -> Source {
+fn capture(menu: bool) -> Source {
     let hwnd = unsafe { GetForegroundWindow() };
-    let mut pid = 0;
-    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)); }
-    let mut src = Source { text: String::new(), error: String::new(), clipboard, menu: false, editable: false, target: hwnd.0 as usize, pid, control: 0, offset: 0 };
-    let result = if clipboard { clipboard_text() } else if let Some(edit) = focused_edit() {
-        src.control = edit.0 as usize;
-        edit_text(edit).map(|(text,editable,start)| {
-            src.offset = start;
-            (text,editable)
-        })
-    } else { selection() };
+    let mut src = Source { text: String::new(), error: String::new(), menu };
+    let result = if menu {
+        focused_edit().map_or_else(selection, edit_text)
+    } else {
+        clipboard_text()
+    };
     match result {
         Err(error) => src.error = error.into(),
-        Ok((text,_)) if text.encode_utf16().count() > LIMIT => src.error = "文本超过 32000 字，请分段翻译".into(),
-        Ok((text,_)) if text.trim().is_empty() => src.error = NO_SELECTION.into(),
-        Ok(_) if !clipboard && unsafe { GetForegroundWindow() } != hwnd => src.error = "窗口已切换，请重新选择".into(),
-        Ok((text,editable)) => { src.text = text; src.editable = editable; }
+        Ok(text) if text.encode_utf16().count() > LIMIT => src.error = "文本超过 32000 字，请分段处理".into(),
+        Ok(text) if text.trim().is_empty() => src.error = if menu { NO_SELECTION } else { "剪贴板中没有可翻译的文本" }.into(),
+        Ok(_) if menu && unsafe { GetForegroundWindow() } != hwnd => src.error = "窗口已切换，请重新选择".into(),
+        Ok(text) => src.text = text,
     }
     src
 }
 
 #[tauri::command]
-pub async fn open_quick(window: WebviewWindow, clipboard: bool, menu: bool) -> Result<(), String> {
+pub async fn open_quick(window: WebviewWindow, menu: bool) -> Result<(), String> {
     if window.label() != "main" { return Err("请从主窗口发起翻译".into()); }
     if let Some(view) = window.get_webview_window("quick") {
         if window.state::<crate::AppState>().is_busy("quick") {
@@ -143,8 +127,7 @@ pub async fn open_quick(window: WebviewWindow, clipboard: bool, menu: bool) -> R
         }
     }
     let pos = window.cursor_position().map_err(|e| e.to_string())?;
-    let mut src = tauri::async_runtime::spawn_blocking(move || capture(clipboard)).await.map_err(|e| e.to_string())?;
-    src.menu = menu;
+    let src = tauri::async_runtime::spawn_blocking(move || capture(menu)).await.map_err(|e| e.to_string())?;
     let app = window.app_handle();
     *app.state::<Current>().0.lock().unwrap() = Some(src);
     let show = || -> tauri::Result<()> {
@@ -153,7 +136,7 @@ pub async fn open_quick(window: WebviewWindow, clipboard: bool, menu: bool) -> R
         let popup = match existing {
             Some(view) => view,
             None => WebviewWindowBuilder::new(app,"quick",WebviewUrl::App("index.html".into()))
-                .title("译小卷划词翻译").visible(false).focused(false).decorations(false)
+                .title("译小卷快捷工具").visible(false).focused(false).decorations(false)
                 .resizable(false).always_on_top(true).skip_taskbar(true).transparent(true)
                 .shadow(false).inner_size(470.,260.).build()?,
         };
@@ -181,52 +164,4 @@ pub async fn open_quick(window: WebviewWindow, clipboard: bool, menu: bool) -> R
 pub fn quick_data(window: WebviewWindow) -> Option<Source> {
     if window.label() != "quick" { return None; }
     window.state::<Current>().0.lock().unwrap().clone()
-}
-
-fn replace(src: Source, output: String) -> Result<(), &'static str> {
-    let changed = "原窗口或选区已变化，未替换。请复制译文。";
-    if !src.editable || output.trim().is_empty() || output.encode_utf16().count() > LIMIT
-        || output.chars().any(|c| c.is_control() && !matches!(c, '\r'|'\n'|'\t')) {
-        return Err("无法直接替换，请复制译文");
-    }
-    let hwnd = HWND(src.target as _);
-    unsafe {
-        let mut pid = 0;
-        GetWindowThreadProcessId(hwnd,Some(&mut pid));
-        if pid != src.pid || !SetForegroundWindow(hwnd).as_bool() { return Err(changed); }
-        thread::sleep(Duration::from_millis(120));
-        if GetForegroundWindow() != hwnd { return Err(changed); }
-        if src.control != 0 {
-            let edit = HWND(src.control as _);
-            if focused_edit() != Some(edit) || edit_text(edit)? != (src.text,true,src.offset) || focused_edit() != Some(edit) {
-                return Err(changed);
-            }
-            let text: Vec<u16> = output.replace("\r\n","\n").replace('\n',"\r\n").encode_utf16().chain([0]).collect();
-            // EM_REPLACESEL with undo support, without touching the clipboard.
-            edit_message(edit, 0x00c2, 1, text.as_ptr() as isize)?;
-            return Ok(());
-        }
-        if selection()? != (src.text, true) { return Err(changed); }
-        let mut events = Vec::new();
-        for unit in output.replace("\r\n","\n").replace('\n',"\r").encode_utf16() {
-            for flags in [KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP] {
-                events.push(INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 {
-                    ki: KEYBDINPUT { wScan: unit, dwFlags: flags, ..Default::default() }
-                }});
-            }
-        }
-        if GetForegroundWindow() != hwnd || [VK_CONTROL,VK_MENU,VK_SHIFT,VK_LWIN,VK_RWIN].iter()
-            .any(|k| GetAsyncKeyState(k.0 as i32) < 0) { return Err(changed); }
-        if SendInput(&events, std::mem::size_of::<INPUT>() as i32) != events.len() as u32 {
-            return Err("应用未接收全部文本，请检查原文");
-        }
-    }
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn replace_selection(window: WebviewWindow, original: String, output: String) -> Result<(), String> {
-    let src = quick_data(window).filter(|s| s.text == original).ok_or("请重新选择原文")?;
-    tauri::async_runtime::spawn_blocking(move || replace(src,output)).await
-        .map_err(|e| e.to_string())?.map_err(String::from)
 }

@@ -10,12 +10,13 @@
         <option v-for="name in ['友好','正式','简洁']" :key="name">{{ name }}</option>
       </select>
     </label>
-    <label v-else class="choice scene">
+    <label v-else-if="!namingRequest" class="choice scene">
       {{ draft.language }}<ChevronDown class="caret" />
       <select v-model="draft.language" :disabled="busy" aria-label="生成语言">
         <option v-for="label in Object.values(languages)" :key="label">{{ label }}</option>
       </select>
     </label>
+    <span v-else class="nameFormat">{{ mode === 'deep' ? '深度命名 · 两次请求' : '英文小驼峰' }}</span>
   </div>
   <div class="workspace dev" @keydown.ctrl.enter.prevent="emit('submit')">
     <section class="editor">
@@ -84,24 +85,30 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, reactive, ref, watch } from 'vue'
 import { useGeneration, makePrompt } from './generation'
-import { Check, ChevronDown, CircleAlert, ClipboardPaste, CodeXml, Copy, GitPullRequest, LoaderCircle, ShieldCheck, Trash2, TriangleAlert, WandSparkles } from 'lucide-vue-next'
-import { changedWords, detectCode, dialects, stylesFor, tools, type Tool } from './developer'
-import { languages } from './translate'
+import { Check, ChevronDown, CircleAlert, ClipboardPaste, CodeXml, Copy, GitPullRequest, LoaderCircle, ShieldCheck, Trash2, TriangleAlert, Variable, FunctionSquare, WandSparkles } from 'lucide-vue-next'
+import { changedWords, detectCode, dialects, stylesFor, tools as generators, type Tool } from './developer'
+import { languages, scenes, type Mode } from './translate'
 import CodePreview from './CodePreview.vue'
 import DocumentPreview from './DocumentPreview.vue'
 import mark from './mark.svg?no-inline'
 
-const props = defineProps<{ busy: boolean; rules: Record<string,string>; stream: boolean }>()
-const { partial, execute } = useGeneration()
+const props = defineProps<{ busy: boolean; mode: Mode; rules: Record<string,string>; stream: boolean }>()
+const { partial, execute, translate } = useGeneration()
 const emit = defineEmits<{ submit: []; configure: []; reset: []; message: [text: string] }>()
-const icons = { comment: CodeXml, pr: GitPullRequest, error: TriangleAlert, polish: WandSparkles }
-const current = ref<Tool>('comment')
+const tools = {
+  ...generators,
+  variable: { name: scenes.variable, input: '变量用途', output: '变量名', action: '生成变量名', hint: '描述变量保存的内容，例如「当前用户权限列表」' },
+  function: { name: scenes.function, input: '函数用途', output: '函数名', action: '生成函数名', hint: '描述函数执行的操作，例如「获取当前用户权限」' },
+}
+type Naming = Exclude<keyof typeof tools, Tool>
+const icons = { comment: CodeXml, pr: GitPullRequest, error: TriangleAlert, polish: WandSparkles, variable: Variable, function: FunctionSquare }
+const current = ref<keyof typeof tools>('comment')
 const tool = computed(() => tools[current.value])
 const code = computed(() => current.value === 'comment')
 const markdown = computed(() => current.value === 'pr' || current.value === 'error')
 type Result = { text: string; note?: string; added?: Set<number> }
 const blank = () => ({ input: '', language: '简体中文', result: { text: '' } as Result })
-const drafts = reactive({ comment: blank(), pr: blank(), error: blank(), polish: blank() })
+const drafts = reactive({ comment: blank(), pr: blank(), error: blank(), polish: blank(), variable: blank(), function: blank() })
 const dirty = computed(() => Object.values(drafts).some(d => d.input || d.result.text))
 const draft = computed(() => drafts[current.value])
 const result = computed(() => draft.value.result)
@@ -114,7 +121,22 @@ const dialect = computed(() => selected.value === '自动识别' ? detectCode(dr
 const styles = computed(() => stylesFor(dialect.value))
 const style = ref(styles.value[0])
 watch(dialect, () => { style.value = styles.value[0] })
-const prompt = computed(() => makePrompt(props.rules,current.value, draft.value.language, dialect.value, style.value, tone.value))
+const namingRequest = computed(() => {
+  const scene = current.value
+  if (scene === 'variable' || scene === 'function') {
+    return { scene, text: draft.value.input, target: 'en', mode: props.mode }
+  }
+})
+const prompt = computed(() => {
+  const id = current.value
+  if (id !== 'variable' && id !== 'function') return makePrompt(props.rules, id, draft.value.language, dialect.value, style.value, tone.value)
+})
+const restoreName = async (id: Naming, source: string, text: string) => {
+  current.value = id
+  drafts[id].input = source
+  await nextTick()
+  drafts[id].result = { text }
+}
 const editor = ref<HTMLTextAreaElement>()
 const editing = ref(false)
 const highlight = ref(true)
@@ -188,14 +210,30 @@ const generate = async () => {
   error.value = ''
   const source = draft.value.input
   draft.value.result = { text: '' }
-  draft.value.result = await execute(current.value,source,prompt.value,props.stream,dialect.value,style.value)
+  const id = current.value
+  if (id === 'variable' || id === 'function') {
+    const { text } = await translate(namingRequest.value!, false, () => {})
+    draft.value.result = { text }
+  } else {
+    draft.value.result = await execute(id,source,prompt.value!,props.stream,dialect.value,style.value)
+  }
   editing.value = false
   return result.value.text
 }
-defineExpose({ tool, icon: computed(() => icons[current.value]), dirty, prompt, ready, generate, error })
+defineExpose({ namingRequest, restoreName, tool, icon: computed(() => icons[current.value]), dirty, prompt, ready, generate, error })
 </script>
 
 <style scoped>
+.nameFormat { color: var(--muted); font-size: 14px; }
+.controls { flex-wrap: wrap; gap: 6px; }
+.modes { flex-wrap: wrap; }
+@media (max-width: 1080px) {
+  .modes button { padding-inline: 8px; gap: 4px; font-size: 14px; }
+}
+@media (max-width: 840px) {
+  .modes button { padding-inline: 6px; font-size: 13px; }
+  .modes svg { display: none; }
+}
 .dev { grid-template-rows: minmax(0, 1fr) auto; }
 .dev .editTop { padding: 0; margin: 0 var(--inset); gap: 14px; }
 .editTop strong { font-size: 17px; white-space: nowrap; }

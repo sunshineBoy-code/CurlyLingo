@@ -1,8 +1,11 @@
 import { invoke } from '@tauri-apps/api/core'
 
-export const scenes = {
+export const translationScenes = {
   auto: '自动识别', text: '技术文本', comment: '代码注释', docs: 'Markdown 文档',
-  commit: 'Git Commit', error: '报错信息', api: 'API 文档', variable: '变量命名', function: '函数命名',
+  commit: 'Git Commit', error: '报错信息', api: 'API 文档',
+}
+export const scenes = {
+  ...translationScenes, variable: '变量命名', function: '函数命名',
 }
 export const languages = {
   zh: '简体中文',
