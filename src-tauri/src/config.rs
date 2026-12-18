@@ -1,6 +1,6 @@
 use crate::vault;
 use serde::{Deserialize, Serialize};
-use std::{fs, io::ErrorKind, path::PathBuf, time::{SystemTime, UNIX_EPOCH}};
+use std::{fs, io::ErrorKind, path::PathBuf, sync::{LazyLock, Mutex}, time::{SystemTime, UNIX_EPOCH}};
 use tauri::{AppHandle, Manager};
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -12,11 +12,11 @@ pub struct Profile {
     pub model: String,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CloseAction { Tray, Exit }
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 pub struct Settings {
     profiles: Vec<Profile>,
     active: String,
@@ -31,13 +31,20 @@ fn path(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|_| "无法定位用户配置目录".into())
 }
 
+static SETTINGS_CACHE: LazyLock<Mutex<Option<Settings>>> = LazyLock::new(Default::default);
+
 #[tauri::command]
 pub fn settings(app: AppHandle) -> Result<Settings, String> {
-    match fs::read(path(&app)?) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "配置文件损坏，请检查 settings.json".into()),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Settings::default()),
-        Err(_) => Err("无法读取配置文件".into()),
+    if let Some(cached) = SETTINGS_CACHE.lock().unwrap().as_ref() {
+        return Ok(cached.clone());
     }
+    let loaded = match fs::read(path(&app)?) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "配置文件损坏，请检查 settings.json".to_string()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(Settings::default()),
+        Err(_) => Err("无法读取配置文件".to_string()),
+    }?;
+    *SETTINGS_CACHE.lock().unwrap() = Some(loaded.clone());
+    Ok(loaded)
 }
 
 impl Settings {
@@ -48,7 +55,9 @@ impl Settings {
         fs::create_dir_all(file.parent().unwrap())
             .and_then(|_| fs::write(&tmp, data))
             .and_then(|_| fs::rename(tmp, file))
-            .map_err(|_| "配置保存失败，请检查目录写入权限".into())
+            .map_err(|_| "配置保存失败，请检查目录写入权限".to_string())?;
+        *SETTINGS_CACHE.lock().unwrap() = Some(self.clone());
+        Ok(())
     }
 
     pub fn selected(&self, id: &str) -> Result<&Profile, String> {

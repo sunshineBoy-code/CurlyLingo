@@ -7,6 +7,10 @@ pub fn http() -> Client {
     Client::builder()
         .connect_timeout(Duration::from_secs(12))
         .timeout(Duration::from_secs(100))
+        .tcp_nodelay(true)
+        .tcp_keepalive(Duration::from_secs(30))
+        .pool_idle_timeout(Duration::from_secs(90))
+        .pool_max_idle_per_host(4)
         .redirect(reqwest::redirect::Policy::none())
         .build().expect("无法创建 HTTPS 客户端")
 }
