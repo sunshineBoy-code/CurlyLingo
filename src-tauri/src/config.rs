@@ -51,6 +51,11 @@ impl Settings {
             .map_err(|_| "配置保存失败，请检查目录写入权限".into())
     }
 
+    pub fn selected(&self, id: &str) -> Result<&Profile, String> {
+        if id.is_empty() { return self.current(); }
+        self.profiles.iter().find(|p| p.id == id).ok_or_else(|| "指定接口已删除，请在翻译偏好中重新选择".into())
+    }
+
     pub fn current(&self) -> Result<&Profile, String> {
         self.profiles.iter().find(|p| p.id == self.active).ok_or_else(|| "请先配置 API 接口".into())
     }

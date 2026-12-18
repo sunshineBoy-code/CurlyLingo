@@ -20,7 +20,7 @@ export const languages = {
 } as const
 export type Language = keyof typeof languages
 export type Scene = keyof typeof scenes
-export type Mode = 'plain' | 'smart' | 'deep'
+export type Mode = 'fast' | 'plain' | 'smart' | 'deep'
 export type Tab = 'api' | 'project' | 'prompt'
 export type CloseAction = 'tray' | 'exit'
 export interface Profile {
@@ -42,7 +42,11 @@ export interface Info {
   prompt: string
   protected: boolean
 }
-export interface Result { text: string; info: Info }
+export interface Metrics {
+  cached: boolean; parallel: boolean; prepare: number; analysis: number
+  first: number | null; request: number; restore: number
+}
+export interface Result { text: string; info: Info; metrics: Metrics }
 
 export const fetchSettings = () => invoke<Settings>('settings')
 export const saveCloseAction = (action: CloseAction | null) => invoke<Settings>('save_close_action', { action })

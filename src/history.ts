@@ -20,25 +20,32 @@ export interface StorageLike {
 const KEY = 'history'
 const DEFAULT_LIMIT = 200
 
+// Reuse the parsed list only while storage still has the same value (other windows can write).
+let recent: { raw: string; items: HistoryEntry[] } | undefined
 const storeOf = (storage?: StorageLike) => storage ?? localStorage
 
 export const loadHistory = (storage?: StorageLike): HistoryEntry[] => {
   try {
     const raw = storeOf(storage).getItem(KEY)
-    if (!raw) return []
+    if (!raw) { recent = undefined; return [] }
+    if (recent?.raw === raw) return recent.items.map(item => ({ ...item }))
     const parsed = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
-    return parsed.filter(
+    const items = parsed.filter(
       (item): item is HistoryEntry =>
         !!item && typeof item.id === 'string' && typeof item.source === 'string' && typeof item.output === 'string'
     )
+    recent = raw.length <= 512_000 ? { raw, items: items.map(item => ({ ...item })) } : undefined
+    return items
   } catch {
     return []
   }
 }
 
 export const saveHistory = (items: HistoryEntry[], storage?: StorageLike) => {
-  storeOf(storage).setItem(KEY, JSON.stringify(items))
+  const raw = JSON.stringify(items)
+  storeOf(storage).setItem(KEY, raw)
+  recent = raw.length <= 512_000 ? { raw, items: items.map(item => ({ ...item })) } : undefined
 }
 
 export const addHistory = (
@@ -55,7 +62,7 @@ export const addHistory = (
     latestUnpinned.target === entry.target &&
     latestUnpinned.scene === entry.scene
   ) {
-    latestUnpinned.time = Date.now()
+    items[items.indexOf(latestUnpinned)] = { ...latestUnpinned, time: Date.now() }
     saveHistory(items, storage)
     return items
   }

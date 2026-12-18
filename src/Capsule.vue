@@ -70,13 +70,15 @@ const shape = computed(() => {
   if (folded.value || task.value.state === 'idle') return docked.value && !hovering.value ? 'edge' : 'ball'
   return task.value.state === 'working' || task.value.state === 'cancelled' ? 'pill' : 'card'
 })
-const portrait = computed(() => mark + (!prefs.value.motion ? '#still' : task.value.state === 'working' ? '#loop'
+const hidden = ref(document.hidden)
+const portrait = computed(() => mark + (hidden.value || !prefs.value.motion ? '#still' : task.value.state === 'working' ? '#loop'
   : task.value.state === 'done' && !folded.value ? '#done' : ''))
 const modeText = computed(() => {
   const t = task.value
   if (t.state !== 'working') return ''
   if (t.tool) return '正在生成'
   if (t.mode === 'deep') return '深度翻译 ' + (t.stage === 'analysis' ? '1/2' : '2/2')
+  if (t.mode === 'fast') return '极速翻译'
   return t.mode === 'smart' ? '智能翻译' : '普通翻译'
 })
 const seconds = computed(() => task.value.state === 'working'
@@ -143,23 +145,29 @@ watch([shape,diameter],layout)
 const changed = (e:StorageEvent) => {
   if (e.key === 'preferences') { prefs.value = loadPreferences(); schedule() }
 }
+const syncClock = () => {
+  hidden.value = document.hidden
+  window.clearInterval(clock)
+  if (!hidden.value && task.value.state === 'working') {
+    now.value = Date.now()
+    clock = window.setInterval(() => { now.value = Date.now() }, 250)
+  }
+}
 onMounted(async () => {
+  document.addEventListener('visibilitychange', syncClock)
   window.addEventListener('storage', changed)
   listener = await win.listen<Snapshot>('task-state', ({ payload }) => {
     menu.value = false
     task.value = payload
     folded.value = copied.value = failed.value = false
-    window.clearInterval(clock)
-    if (payload.state === 'working') {
-      now.value = Date.now()
-      clock = window.setInterval(() => { now.value = Date.now() }, 100)
-    }
+    syncClock()
     schedule()
   })
   await layout()
   await emitTo('main', 'capsule-ready')
 })
 onUnmounted(() => {
+  document.removeEventListener('visibilitychange', syncClock)
   hold()
   window.clearInterval(clock)
   window.removeEventListener('storage',changed)

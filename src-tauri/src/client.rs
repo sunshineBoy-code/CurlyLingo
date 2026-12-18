@@ -19,6 +19,7 @@ async fn send(request: RequestBuilder, missing: &str) -> Result<reqwest::Respons
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => return Err("认证失败，请检查 API Key 和模型权限".into()),
         StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED => return Err(missing.into()),
         StatusCode::TOO_MANY_REQUESTS => return Err("请求过于频繁或额度不足，请稍后重试".into()),
+        s if matches!(s.as_u16(), 400 | 422) => return Err("接口拒绝请求，请检查模型和思考参数设置".into()),
         s if !s.is_success() => return Err(format!("接口返回 HTTP {}，请检查接口与模型设置", s.as_u16())),
         _ => {}
     }
@@ -56,34 +57,56 @@ pub async fn list_models(mut profile: Profile, key: String, state: tauri::State<
     model_ids(&body)
 }
 
+#[derive(Default, serde::Deserialize)]
+#[serde(default)]
+pub struct Options {
+    pub profile: String,
+    pub thinking: std::collections::HashMap<String, String>,
+    pub cache: bool,
+    pub refresh: bool,
+    pub parallel: bool,
+}
+
+impl Options {
+    pub fn thinking_for(&self, profile: &Profile) -> &str {
+        self.thinking.get(&profile.id).map(String::as_str).unwrap_or_default()
+    }
+}
+
 pub async fn chat(http: &Client, profile: &Profile, key: &str, system: &str, user: &str) -> Result<String, String> {
-    complete(http, profile, key, system, user, None).await
+    complete(http, profile, key, system, user, None, "").await
 }
 
 pub type Delta = tauri::ipc::Channel<String>;
 
 pub async fn complete(http: &Client, profile: &Profile, key: &str, system: &str, user: &str,
-    delta: Option<Delta>) -> Result<String, String> {
+    delta: Option<Delta>, thinking: &str) -> Result<String, String> {
     let mut on_chunk = delta.map(|channel| {
         move |chunk: &str| channel.send(chunk.to_owned()).map_err(|_| "输出窗口已关闭".to_owned())
     });
-    complete_with(http, profile, key, system, user, on_chunk.as_mut()).await
+    complete_with(http, profile, key, system, user, on_chunk.as_mut(), thinking).await
 }
 
 pub async fn complete_with<F>(http: &Client, profile: &Profile, key: &str, system: &str, user: &str,
-    mut on_chunk: Option<&mut F>) -> Result<String, String>
+    mut on_chunk: Option<&mut F>, thinking: &str) -> Result<String, String>
 where
     F: FnMut(&str) -> Result<(), String>,
 {
-    let request = http.post(format!("{}/chat/completions", profile.base_url))
-        .bearer_auth(key)
-        .json(&json!({
+    let mut body = json!({
             "model": profile.model, "stream": on_chunk.is_some(),
             "messages": [
                 { "role": "system", "content": system },
                 { "role": "user", "content": user }
             ]
-        }));
+    });
+    match thinking {
+        "thinking" => body["thinking"] = json!({"type":"disabled"}),
+        "enable_thinking" => body["enable_thinking"] = json!(false),
+        "reasoning_effort" => body["reasoning_effort"] = json!("none"),
+        _ => {}
+    }
+    let request = http.post(format!("{}/chat/completions", profile.base_url))
+        .bearer_auth(key).json(&body);
     let mut response = send(request, "未找到接口或模型，请检查 Base URL 和模型名").await?;
     if response.headers().get("content-type").and_then(|h| h.to_str().ok())
         .is_some_and(|mime| mime.starts_with("text/event-stream")) {

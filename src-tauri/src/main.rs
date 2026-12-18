@@ -66,20 +66,20 @@ fn cancel(window: tauri::WebviewWindow, state: tauri::State<'_, AppState>) {
 }
 
 #[tauri::command]
-async fn translate(window: tauri::WebviewWindow, req: Request, app: tauri::AppHandle, state: tauri::State<'_, AppState>,
+async fn translate(window: tauri::WebviewWindow, req: Request, options: client::Options, app: tauri::AppHandle, state: tauri::State<'_, AppState>,
     on_stage: tauri::ipc::Channel<&'static str>, stream: bool, on_delta: client::Delta) -> Result<Output, String> {
     let cfg = config::settings(app)?;
-    run_task(window.label(), &state, translation::run(req, cfg, &state.http, on_stage, stream.then_some(on_delta))).await
+    run_task(window.label(), &state, translation::run(req, options, cfg, &state.http, on_stage, stream.then_some(on_delta))).await
 }
 
 #[tauri::command]
-async fn generate(window: tauri::WebviewWindow, prompt: String, input: String, stream: bool, on_delta: client::Delta,
+async fn generate(window: tauri::WebviewWindow, prompt: String, input: String, options: client::Options, stream: bool, on_delta: client::Delta,
     app: tauri::AppHandle, state: tauri::State<'_, AppState>) -> Result<String, String> {
     if !matches!(window.label(), "main" | "quick") || input.trim().is_empty() { return Err("请在主窗口输入内容".into()); }
     let cfg = config::settings(app)?;
-    let profile = cfg.current()?;
+    let profile = cfg.selected(&options.profile)?;
     let key = profile.key("")?;
-    run_task(window.label(), &state, client::complete(&state.http, profile, &key, &prompt, &input, stream.then_some(on_delta))).await
+    run_task(window.label(), &state, client::complete(&state.http, profile, &key, &prompt, &input, stream.then_some(on_delta), options.thinking_for(profile))).await
 }
 
 async fn run_task<T>(owner: &str, state: &AppState,
@@ -143,7 +143,7 @@ fn main() {
         .manage(AppState { http: client::http(), tasks: Mutex::new(HashMap::new()) })
         .invoke_handler(tauri::generate_handler![
             translate, generate, cancel, translation::analyze, translation::match_preview, client::test_profile, client::list_models,
-            shortcuts::set_shortcuts, quick::open_quick, quick::quick_data,
+            translation::clear_cache, shortcuts::set_shortcuts, quick::open_quick, quick::quick_data,
             capsule::set_capsule, capsule::layout_capsule,
             tray::show_main, tray::close_main, config::save_close_action,
             updates::check_update, updates::download_update, updates::install_update,

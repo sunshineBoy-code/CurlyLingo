@@ -29,7 +29,34 @@
             </div>
           </template>
           <template v-if="page === 2">
-            <label>默认翻译模式<select v-model="draft.mode"><option value="plain">普通翻译</option><option value="smart">智能翻译</option><option value="deep">深度翻译</option></select></label>
+            <label>默认翻译模式<select v-model="draft.mode"><option value="fast">极速翻译</option><option value="plain">普通翻译</option><option value="smart">智能翻译</option><option value="deep">深度翻译</option></select></label>
+            <label>内存缓存（退出后清空）<input v-model="draft.cache" class="switch" type="checkbox" /></label>
+            <div>最多保留 64 条短文本结果<button class="outline" @click="clearCache">清空缓存</button></div>
+            <label>长文双路并发<input v-model="draft.parallel" class="switch" type="checkbox" /></label>
+            <div class="tip">至少 4 行可译文本、合计满 8 KiB 时分两段同时请求，完成后统一显示。可能增加费用或影响上下文连贯性，深度翻译和命名不分段。</div>
+            <details>
+              <summary>按功能选择模型</summary>
+              <p>选择已保存的接口。指定后，该功能会将内容发送到指定接口。</p>
+              <label v-for="(name, id) in routes" :key="id">{{ name }}
+                <select v-model="draft.routes[id]">
+                  <option :value="undefined">跟随当前接口</option>
+                  <option v-for="p in config.profiles" :key="p.id" :value="p.id">{{ p.name }} · {{ p.model }}</option>
+                </select>
+              </label>
+            </details>
+            <details>
+              <summary>按接口关闭模型思考</summary>
+              <p>仅选择服务商支持的参数。出现请求错误时恢复默认。</p>
+              <label v-for="p in config.profiles" :key="p.id">{{ p.name }}
+                <select v-model="draft.thinking[p.id]">
+                  <option :value="undefined">接口默认</option>
+                  <option value="thinking">thinking.type = disabled</option>
+                  <option value="enable_thinking">enable_thinking = false</option>
+                  <option value="reasoning_effort">reasoning_effort = none</option>
+                </select>
+              </label>
+              <p v-if="!config.profiles.length">请先添加 AI 接口。</p>
+            </details>
             <label>保存本地翻译历史<input v-model="draft.history" class="switch" type="checkbox" /></label>
             <div>项目上下文与术语表<button class="outline" @click="emit('panel','project')">项目术语<ChevronRight /></button></div>
             <div class="tip"><Info />翻译历史仅保存在本机，可随时在主窗口查看或清空，默认关闭。</div>
@@ -93,6 +120,12 @@ import PromptManager from './PromptManager.vue'
 import { languages, type Settings as Config, type Mode, type Scene, type Tab } from './translate'
 import mark from './mark.svg?no-inline'
 
+import { invoke } from '@tauri-apps/api/core'
+const routes = { fast: '极速翻译', plain: '普通翻译', smart: '智能翻译', deep: '深度翻译', variable: '变量命名', function: '函数命名', comment: '代码注释', pr: 'PR 描述', error: '报错解释', polish: '英文润色' }
+const clearCache = async () => {
+  try { await invoke('clear_cache'); message.value = '缓存已清空' }
+  catch (e) { message.value = String(e) }
+}
 const running = ref(false)
 defineProps<{ sample: {text:string;mode:Mode;scene:Scene;target:string}; config: Config; night: boolean; enabled: boolean; warning: string; dev: boolean }>()
 const emit = defineEmits<{ leave: []; saved: [prefs: Preferences, previous: Preferences, rebound: boolean]; toggle: []; theme: []; panel: [tab: Tab]; updates: []; closeSettings: [] }>()
@@ -145,7 +178,7 @@ const capture = (event:KeyboardEvent,i:number) => {
 const reset = () => {
   const d = defaults()
   if (page.value === 3) Object.assign(draft.value,{keys:d.keys,shortcuts:d.shortcuts})
-  if (page.value === 2) Object.assign(draft.value,{mode:d.mode,history:d.history})
+  if (page.value === 2) Object.assign(draft.value,{mode:d.mode,history:d.history,cache:d.cache,parallel:d.parallel,routes:{},thinking:{}})
   if (page.value === 4) Object.assign(draft.value,{pin:d.pin,target:d.target})
   if (page.value === 5) Object.assign(draft.value,{size:d.size,opacity:d.opacity,motion:d.motion,delay:d.delay})
   message.value = ''
@@ -156,6 +189,7 @@ const save = async () => {
   try {
     const previous = loadPreferences()
     const rebound = page.value === 3 || previous.shortcuts !== draft.value.shortcuts || previous.keys.join() !== draft.value.keys.join()
+    if (!draft.value.cache && previous.cache) await invoke("clear_cache")
     if (rebound) await bindKeys(draft.value)
     localStorage.setItem('preferences',JSON.stringify(draft.value))
     emit('saved',draft.value,previous,rebound)
@@ -184,7 +218,11 @@ p { color:var(--muted); margin:9px 0 20px; line-height:1.5; }
 .sheet label,.binding button { cursor:pointer; }
 .sheet button,.sheet select,.sheet input,.profileLine .tag { margin-left:auto; }
 .sheet button { flex-shrink:0; }
-.sheet select { border:1px solid var(--line); background:var(--control); padding:8px; border-radius:8px; }
+details { padding: 16px 0; }
+summary { cursor: pointer; font-weight: 600; }
+details label { display:flex; align-items:center; gap:8px; margin:10px 0; overflow-wrap:anywhere; }
+details p { font-size:14px; }
+.sheet select { max-width:60%; border:1px solid var(--line); background:var(--control); padding:8px; border-radius:8px; }
 .switch { appearance:none; width:46px; height:26px; border-radius:14px; background:#aaa; cursor:pointer; padding:3px; }
 .switch:checked { background:#485ff0; }
 .switch:before { content:''; display:block; background:white; width:20px; height:20px; border-radius:50%; }

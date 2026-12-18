@@ -5,6 +5,7 @@ import { builtin } from './prompts'
 
 export const defaults = () => ({
   shortcuts: true, shortcutVersion: 2, keys: ['Alt+Space', 'Alt+W', 'Alt+B', 'Alt+E'],
+  cache: true, parallel: false, routes: {} as Record<string,string>, thinking: {} as Record<string,string>,
   smart: true, stream: true, history: false, templates: builtin(), active: {} as Record<string,string>,
   size: 56, opacity: 100, delay: 6.5, motion: true,
   mode: 'smart' as Mode, target: 'auto' as Language | 'auto', pin: false,

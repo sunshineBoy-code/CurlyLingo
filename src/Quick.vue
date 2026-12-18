@@ -48,6 +48,7 @@
       </div>
       <footer v-if="output">
         <button class="primary" @click="copy"><Copy />{{ action === 'translate' ? '复制译文' : '复制结果' }}</button>
+        <button v-if="action === 'translate' && prefs.cache" class="quiet" @click="translate(true)">重新翻译</button>
         <button class="quiet" @click="showFull"><ExternalLink />查看全文</button>
       </footer>
       <footer v-else>
@@ -109,7 +110,7 @@ const stage = ref<Stage>('translation')
 const pin = async (value:boolean) => { await win.setAlwaysOnTop(value); pinned.value = value }
 const cancel = () => invoke('cancel')
 const close = async () => { if (busy.value) await cancel(); await win.close() }
-const translate = async () => {
+const translate = async (refresh?: boolean | Event) => {
   if (busy.value || !source.value?.text) return
   notice.value = error.value = output.value = ''
   const id = action.value
@@ -131,10 +132,12 @@ const translate = async () => {
       return
     }
     const req = {text:source.value.text, scene:'auto', mode:settings.mode, target:to.value, templates}
-    const result = await request(req,settings.stream,s => { stage.value = s })
+    const result = await request(req,settings.stream,s => { stage.value = s },refresh === true)
     to.value = result.info.target
     if (from.value === to.value) from.value = 'auto'
     output.value = result.text
+    if (result.metrics.cached) notice.value = '来自内存缓存'
+    else if (result.metrics.parallel) notice.value = '两段并发完成'
     if (settings.history && !result.info.protected && result.text) {
       addHistory({
         source: source.value.text, output: result.text,
