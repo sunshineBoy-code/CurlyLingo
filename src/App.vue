@@ -175,7 +175,7 @@
     <dialog ref="stats" class="stats" aria-label="翻译耗时" @click.self="stats?.close()">
       <article v-if="timing">
         <header class="dialogTitle"><strong>翻译耗时</strong><button class="quiet" @click="stats?.close()">关闭</button></header>
-        <p>{{ timing.cached ? '内存缓存 · 未请求接口' : timing.parallel ? '两段并发 · 按实际等待时间统计' : timing.model }}</p>
+        <p>{{ timing.cached ? '内存缓存 · 未请求接口' : timing.parallel ? '多段并发 · 按实际等待时间统计' : timing.model }}</p>
         <dl>
           <dt>本地准备</dt><dd>{{ timing.prepare }} ms</dd>
           <template v-if="timing.analysis"><dt>语境分析</dt><dd>{{ timing.analysis }} ms</dd></template>

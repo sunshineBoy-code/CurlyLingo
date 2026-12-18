@@ -31,9 +31,9 @@
           <template v-if="page === 2">
             <label>默认翻译模式<select v-model="draft.mode"><option value="fast">极速翻译</option><option value="plain">普通翻译</option><option value="smart">智能翻译</option><option value="deep">深度翻译</option></select></label>
             <label>内存缓存（退出后清空）<input v-model="draft.cache" class="switch" type="checkbox" /></label>
-            <div>最多保留 64 条短文本结果<button class="outline" @click="clearCache">清空缓存</button></div>
-            <label>长文双路并发<input v-model="draft.parallel" class="switch" type="checkbox" /></label>
-            <div class="tip">至少 4 行可译文本、合计满 8 KiB 时分两段同时请求，完成后统一显示。可能增加费用或影响上下文连贯性，深度翻译和命名不分段。</div>
+            <div>最多保留 128 条整篇 + 512 条按行缓存<button class="outline" @click="clearCache">清空缓存</button></div>
+            <label>长文分段并发<input v-model="draft.parallel" class="switch" type="checkbox" /></label>
+            <div class="tip">至少 4 行可译文本、合计满 2 KiB 时自动分 2–4 段并发请求，首段实时流式显示。可能增加费用或影响上下文连贯性，深度翻译和命名不分段。</div>
             <details>
               <summary>按功能选择模型</summary>
               <p>选择已保存的接口。指定后，该功能会将内容发送到指定接口。</p>

@@ -2,7 +2,7 @@
 
 译小卷（原名 DevTranslate）是面向开发者的 Windows 中英翻译工具。粘贴 README、代码注释、Git 提交信息或报错，译小卷会识别场景、保护代码格式，再通过你选择的 OpenAI 兼容接口翻译。
 
-[下载 Windows x64 安装包](https://github.com/sunshineBoy-code/CurlyLingo/releases/download/1.4.1/CurlyLingo_1.4.1_x64-setup.exe) · [全部版本与校验文件](https://github.com/sunshineBoy-code/CurlyLingo/releases) · [反馈问题](https://github.com/sunshineBoy-code/CurlyLingo/issues) · [MIT 许可](LICENSE)
+[下载 Windows x64 安装包](https://github.com/sunshineBoy-code/CurlyLingo/releases/download/1.4.2/CurlyLingo_1.4.2_x64-setup.exe) · [全部版本与校验文件](https://github.com/sunshineBoy-code/CurlyLingo/releases) · [反馈问题](https://github.com/sunshineBoy-code/CurlyLingo/issues) · [MIT 许可](LICENSE)
 
 ![译小卷翻译 Markdown 文档，保留标题层级、行内代码和 TypeScript 代码块](docs/preview.png)
 
@@ -102,10 +102,10 @@
 
 在「设置中心 → 翻译偏好」中可调整以下选项。
 
-- 内存缓存默认开启，翻译和命名共用最多 64 条记录。原文超过 16 KiB 或缓存键与结果合计超过 32 KiB 时不保存。缓存仅在当前进程内有效。「重新翻译」和「重新生成」会跳过缓存。更换模型、提示词、目标语言、项目背景或匹配到的术语后，会按新请求查找缓存。
+- 内存缓存默认开启，最多保留 128 条整篇缓存和 512 条逐行缓存。缓存仅在当前进程内有效。「重新翻译」和「重新生成」会跳过缓存。更换模型、提示词、目标语言、项目背景或匹配到的术语后，会按新请求查找缓存。
 - 按功能选择已保存的接口。默认跟随当前接口，指定后主窗口底部切换接口只影响该功能。剪贴板翻译和划词开发工具也使用对应配置。
 - 关闭思考按接口配置，默认不发送额外参数。请根据服务商支持的格式选择，不兼容时恢复默认。
-- 长文双路并发默认关闭。开启后，至少 4 行可翻译文本且合计达到 8 KiB 时，按行分两段并发请求，统一校验后显示。会重复发送项目背景和术语，可能增加费用，跨段语境可能不连贯。深度翻译与命名不分段。
+- 长文分段并发默认开启，可在设置中关闭。至少 4 行可翻译文本且合计达到 2 KiB 时，按行分为 2–4 段并发请求。会重复发送项目背景和术语，可能增加费用，跨段语境可能不连贯。深度翻译与命名不分段。
 
 **场景识别**支持技术文本、代码注释、Markdown 文档、Git Commit、报错信息和 API 文档。识别有误时可手动指定场景和语言方向。点击「查看提示词」可查看翻译阶段的系统指令。
 

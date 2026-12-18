@@ -138,7 +138,7 @@ const translate = async (refresh?: boolean | Event) => {
     warning.value = result.metrics.warning || ''
     output.value = result.text
     if (result.metrics.cached) notice.value = '来自内存缓存'
-    else if (result.metrics.parallel) notice.value = '两段并发完成'
+    else if (result.metrics.parallel) notice.value = '分段并发完成'
     if (settings.history && !result.info.protected && result.text && !warning.value) {
       const saved = await changeHistory(() => addHistory({
         source: req.text, sourceLang: req.source, output: result.text,

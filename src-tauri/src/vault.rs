@@ -1,5 +1,7 @@
-use std::ptr;
+use std::{collections::HashMap, ptr, sync::{LazyLock, Mutex}};
 use windows_sys::Win32::{Foundation::{GetLastError, ERROR_NOT_FOUND}, Security::Credentials::*};
+
+static KEY_CACHE: LazyLock<Mutex<HashMap<(String, String), String>>> = LazyLock::new(Default::default);
 
 // The service URL is part of the credential name. A changed URL must never inherit a key.
 fn target(id: &str, url: &str) -> Vec<u16> {
@@ -7,10 +9,14 @@ fn target(id: &str, url: &str) -> Vec<u16> {
 }
 
 pub fn read(id: &str, url: &str) -> Result<Option<String>, String> {
+    let cache_key = (id.to_owned(), url.to_owned());
+    if let Some(secret) = KEY_CACHE.lock().unwrap().get(&cache_key) {
+        return Ok(Some(secret.clone()));
+    }
     let name = target(id, url);
     let mut data = ptr::null_mut();
     // CredReadW owns the returned buffer until CredFree. Copy before releasing it.
-    unsafe {
+    let result = unsafe {
         if CredReadW(name.as_ptr(), CRED_TYPE_GENERIC, 0, &mut data) == 0 {
             return if GetLastError() == ERROR_NOT_FOUND { Ok(None) }
                 else { Err("无法读取 Windows 凭据管理器".into()) };
@@ -22,7 +28,11 @@ pub fn read(id: &str, url: &str) -> Result<Option<String>, String> {
         };
         CredFree(data.cast());
         result
+    };
+    if let Ok(Some(ref secret)) = result {
+        KEY_CACHE.lock().unwrap().insert(cache_key, secret.clone());
     }
+    result
 }
 
 pub fn write(id: &str, url: &str, value: &str) -> Result<(), String> {
@@ -40,6 +50,7 @@ pub fn write(id: &str, url: &str, value: &str) -> Result<(), String> {
     if unsafe { CredWriteW(&credential, 0) } == 0 {
         return Err("无法写入 Windows 凭据管理器，请检查密钥长度和系统权限".into());
     }
+    KEY_CACHE.lock().unwrap().insert((id.to_owned(), url.to_owned()), value.to_owned());
     Ok(())
 }
 
@@ -50,5 +61,6 @@ pub fn remove(id: &str, url: &str) -> Result<(), String> {
             return Err("无法删除已保存的凭据".into());
         }
     }
+    KEY_CACHE.lock().unwrap().remove(&(id.to_owned(), url.to_owned()));
     Ok(())
 }
