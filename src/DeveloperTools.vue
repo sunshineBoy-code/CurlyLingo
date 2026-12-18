@@ -50,6 +50,7 @@
         <button v-if="markdown && result.text && small" class="quiet viewToggle" @click="raw = !raw">
           {{ raw ? '预览' : '源码' }}
         </button>
+        <button v-if="namingRequest && result.text" class="quiet" @click="emit('submit', true)">重新生成</button>
         <button class="quiet" :disabled="!result.text" @click="copy">
           <Check v-if="copied" /><Copy v-else />{{ copied ? '已复制' : '复制' }}
         </button>
@@ -94,7 +95,7 @@ import mark from './mark.svg?no-inline'
 
 const props = defineProps<{ busy: boolean; mode: Mode; rules: Record<string,string>; stream: boolean }>()
 const { partial, execute, translate } = useGeneration()
-const emit = defineEmits<{ submit: []; configure: []; reset: []; message: [text: string] }>()
+const emit = defineEmits<{ submit: [refresh?: boolean]; configure: []; reset: []; message: [text: string] }>()
 const tools = {
   ...generators,
   variable: { name: scenes.variable, input: '变量用途', output: '变量名', action: '生成变量名', hint: '描述变量保存的内容，例如「当前用户权限列表」' },
@@ -205,14 +206,14 @@ const ready = () => {
   }
   return true
 }
-const generate = async () => {
+const generate = async (refresh = false) => {
   raw.value = copied.value = false
   error.value = ''
   const source = draft.value.input
   draft.value.result = { text: '' }
   const id = current.value
   if (id === 'variable' || id === 'function') {
-    const { text } = await translate(namingRequest.value!, false, () => {})
+    const { text } = await translate(namingRequest.value!, false, () => {}, refresh)
     draft.value.result = { text }
   } else {
     draft.value.result = await execute(id,source,prompt.value!,props.stream,dialect.value,style.value)
@@ -220,7 +221,7 @@ const generate = async () => {
   editing.value = false
   return result.value.text
 }
-defineExpose({ namingRequest, restoreName, tool, icon: computed(() => icons[current.value]), dirty, prompt, ready, generate, error })
+defineExpose({ current, namingRequest, restoreName, tool, icon: computed(() => icons[current.value]), dirty, prompt, ready, generate, error })
 </script>
 
 <style scoped>

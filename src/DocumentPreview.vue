@@ -36,6 +36,7 @@ const blocks = computed(() => {
   white-space: pre-wrap;
   cursor: text;
 }
+.document > div { content-visibility:auto; contain-intrinsic-block-size:auto 1.65em; }
 .spaced { margin-top: 1.35em; }
 .heading, .subheading { font-size: 1.28em; font-weight: 700; line-height: 1.45; }
 .subheading { font-size: 1.17em; }

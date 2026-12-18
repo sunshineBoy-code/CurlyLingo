@@ -103,6 +103,7 @@ const file = ref<HTMLInputElement>()
 const match = ref<Info>()
 const inactive = computed(() => {
   if (match.value?.protected) return '仅含受保护内容，不请求模型'
+  if (props.sample.mode === 'fast') return '极速翻译使用精简提示词'
   if (props.sample.text && props.sample.mode === 'plain') return '普通翻译使用基础提示词'
   if (match.value && ['function','variable'].includes(match.value.scene)) return '命名使用专用提示词'
   return ''
@@ -163,7 +164,7 @@ const example = ref('')
 const goal = ref('')
 const result = ref('')
 const problem = ref('')
-const { partial, translate, generate, execute } = useGeneration()
+const { partial, translate, generate, execute } = useGeneration(true)
 const parts = computed(() => highlight.value && !testing.value ? changedWords(item.value.body,result.value) : [{text:result.value,changed:false}])
 watch([item,example,goal], () => { result.value = problem.value = '' }, {deep:true})
 const open = (t?:Template, test = false) => {

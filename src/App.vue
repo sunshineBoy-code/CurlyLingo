@@ -6,7 +6,7 @@
       </div>
       <div v-if="!center" class="switcher" role="group" aria-label="工作区">
         <button :disabled="busy" :aria-pressed="!dev" @click="dev = false">翻译</button>
-        <button :disabled="busy" :aria-pressed="dev" @click="dev = true">开发工具</button>
+        <button :disabled="busy" :aria-pressed="dev" @click="openTools">开发工具</button>
       </div>
       <button class="icon theme" :aria-label="night ? '切换到浅色模式' : '切换到深色模式'" @click="toggleTheme">
         <Moon v-if="night" /><Sun v-else />
@@ -31,7 +31,7 @@
       @close-settings="closeDialog?.settings()" @leave="center = false" @saved="saved" />
     <main v-show="!center">
       <div v-show="dev" class="toolArea">
-        <DeveloperTools :mode="mode" :rules="rules" :stream="prefs.stream" ref="tools" :busy="busy" @submit="submit" @configure="panel = 'api'"
+        <component :is="developerView" v-if="developerView" :mode="mode" :rules="rules" :stream="prefs.stream" ref="tools" :busy="busy" @submit="submit" @configure="panel = 'api'"
           @message="status = $event" @reset="resetTask" />
       </div>
       <div v-show="!dev" class="controls">
@@ -95,12 +95,14 @@
         <section class="editor result">
           <div class="editTop">
             <label class="choice language" :class="{ disabled: busy }">
-              {{ languages[target] }}<ChevronDown class="caret" />
-              <select :value="target" aria-label="目标语言" :disabled="busy"
-                @change="chooseTarget(($event.target as HTMLSelectElement).value as Language)">
+              {{ !info && sourceLang === 'auto' && targetLang === 'auto' ? '自动判断' : languages[target] }}<ChevronDown class="caret" />
+              <select :value="targetLang" aria-label="目标语言" :disabled="busy"
+                @change="chooseTarget(($event.target as HTMLSelectElement).value as Language | 'auto')">
+                <option value="auto">自动判断</option>
                 <option v-for="(label, code) in languages" :key="code" :value="code">{{ label }}</option>
               </select>
             </label>
+            <button v-if="output && prefs.cache && !info?.protected" class="quiet" :disabled="busy" @click="submit(true)">重新翻译</button>
             <button class="quiet" :disabled="!output" @click="copy">
               <Check v-if="copied" /><Copy v-else />{{ copied ? '已复制' : '复制' }}
             </button>
@@ -145,7 +147,8 @@
           <div><strong>配置 AI 接口</strong><small>支持 OpenAI 兼容接口</small></div>
           <ChevronRight class="caret"/>
         </button>
-        <span class="meta" role="status">{{ status || (!dev && mode === 'deep' && !(hasInput && info?.protected) ? '深度翻译会请求两次 API' : '') }}</span>
+        <button v-if="timing && !dev && output" class="meta timing" @click="stats?.showModal()">{{ status }} · 耗时详情</button>
+        <span v-else class="meta" role="status">{{ status || (!dev && mode === 'deep' && !(hasInput && info?.protected) ? '深度翻译会请求两次 API' : '') }}</span>
         <button class="quiet prompt" @click="showPrompt"><FileCode2 />查看提示词</button>
         <button v-if="busy" class="primary stop" @click="cancel"><Square />{{ dev ? '取消生成' : '取消翻译' }}</button>
         <button v-else-if="dev" class="primary" @click="submit">
@@ -157,6 +160,23 @@
       </footer>
     </main>
 
+    <dialog ref="stats" class="stats" aria-label="翻译耗时" @click.self="stats?.close()">
+      <article v-if="timing">
+        <header class="dialogTitle"><strong>翻译耗时</strong><button class="quiet" @click="stats?.close()">关闭</button></header>
+        <p>{{ timing.cached ? '内存缓存 · 未请求接口' : timing.parallel ? '两段并发 · 按实际等待时间统计' : timing.model }}</p>
+        <dl>
+          <dt>本地准备</dt><dd>{{ timing.prepare }} ms</dd>
+          <template v-if="timing.analysis"><dt>语境分析</dt><dd>{{ timing.analysis }} ms</dd></template>
+          <template v-if="!timing.cached">
+            <template v-if="timing.first != null"><dt>等待首段内容</dt><dd>{{ timing.first }} ms</dd>
+              <dt>后续输出</dt><dd>{{ timing.request - timing.first }} ms</dd></template>
+            <template v-else><dt>等待完整返回</dt><dd>{{ timing.request }} ms</dd></template>
+            <dt>校验与还原</dt><dd>{{ timing.restore }} ms</dd>
+          </template>
+          <dt>提交到取得结果</dt><dd>{{ timing.total }} ms</dd>
+        </dl>
+      </article>
+    </dialog>
     <dialog ref="full" class="fullText" :aria-label="detail?.title || '翻译全文'" @click.self="full?.close()" @close="detail = undefined">
       <article>
         <header class="dialogTitle"><strong>{{ detail?.title || '翻译全文' }}</strong><button class="quiet" @click="full?.close()">关闭</button></header>
@@ -171,7 +191,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { defineAsyncComponent, shallowRef, computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { rulesFor } from './prompts'
 import { useGeneration } from './generation'
 import { invoke } from '@tauri-apps/api/core'
@@ -182,19 +202,19 @@ import {
   Orbit, ShieldCheck, Sparkles, Square, Sun, Trash2, Zap,
 } from 'lucide-vue-next'
 import { useCapsule, type Stage } from './capsule'
-import SettingsCenter from './SettingsCenter.vue'
+const SettingsCenter = defineAsyncComponent(() => import('./SettingsCenter.vue'))
 import { bindKeys, loadPreferences, type Preferences } from './preferences'
 import type { UnlistenFn } from '@tauri-apps/api/event'
 import CloseDialog from './CloseDialog.vue'
 import DocumentPreview from './DocumentPreview.vue'
-import DeveloperTools from './DeveloperTools.vue'
-import HistoryDialog from './HistoryDialog.vue'
-import SettingsDialog from './SettingsDialog.vue'
+import type DeveloperTools from './DeveloperTools.vue'
+const HistoryDialog = defineAsyncComponent(() => import('./HistoryDialog.vue'))
+const SettingsDialog = defineAsyncComponent(() => import('./SettingsDialog.vue'))
 import UpdatePanel from './UpdatePanel.vue'
 import { addHistory, loadHistory, type HistoryEntry } from './history'
 import mark from './mark.svg?no-inline'
 import { fetchSettings, languages, scenes, translationScenes, selectProfile } from './translate'
-import type { Info, Language, Mode, Settings, Tab } from './translate'
+import type { Metrics, Info, Language, Mode, Settings, Tab } from './translate'
 
 const appName = document.title
 const night = ref(localStorage.getItem('theme') === 'night')
@@ -205,18 +225,30 @@ const toggleTheme = () => {
 const win = getCurrentWindow()
 const maximized = ref(false)
 const modes = [
-  { id: 'plain', icon: Zap, name: '普通翻译' },
+  { id: 'fast', icon: Zap, name: '极速翻译' },
+  { id: 'plain', icon: Languages, name: '普通翻译' },
   { id: 'smart', icon: Sparkles, name: '智能翻译' },
   { id: 'deep', icon: Layers3, name: '深度翻译' },
 ] as const
 const cfg = ref<Settings>({ active: '', profiles: [], terms: [], context: '' })
-const active = computed(() => cfg.value.profiles.find(p => p.id === cfg.value.active))
+const scope = computed(() => dev.value ? tools.value?.current || 'comment' : mode.value)
+const override = computed(() => prefs.value.routes[scope.value])
+const active = computed(() => cfg.value.profiles.find(p => p.id === (override.value || cfg.value.active)))
+const stats = ref<HTMLDialogElement>()
+const timing = ref<Metrics & {total: number; model: string}>()
 const panel = ref<Tab | null>(null)
 const choosingClose = ref(false)
 const editor = ref<HTMLTextAreaElement>()
-const mode = ref<Mode>(loadPreferences().mode)
+const prefs = ref(loadPreferences())
+const mode = ref<Mode>(prefs.value.mode)
 const center = ref(false)
 const dev = ref(false)
+const developerView = shallowRef<typeof DeveloperTools>()
+const openTools = async () => {
+  developerView.value ??= (await import('./DeveloperTools.vue')).default
+  if (!busy.value) dev.value = true
+  await nextTick()
+}
 const tools = ref<InstanceType<typeof DeveloperTools>>()
 const settingsCenter = ref<InstanceType<typeof SettingsCenter>>()
 const warning = ref('')
@@ -225,14 +257,13 @@ const closeDialog = ref<InstanceType<typeof CloseDialog>>()
 const full = ref<HTMLDialogElement>()
 type Detail = { source: string; output: string; title?: string }
 const detail = ref<Detail>()
-const prefs = ref(loadPreferences())
 const rules = computed(() => rulesFor(prefs.value))
 const { partial, translate } = useGeneration()
 const saved = (next: Preferences, previous: Preferences, rebound: boolean) => {
   if (next.mode !== previous.mode) mode.value = next.mode
   prefs.value = next
   preview = undefined
-  if (hasInput.value && next.mode === previous.mode) analyze()
+  if (hasInput.value && next.mode === previous.mode && mode.value !== 'fast' && input.value.length <= 32000) analyze()
   status.value = '设置已保存'
   if (rebound) warning.value = ''
 }
@@ -240,7 +271,8 @@ const scene = ref<keyof typeof translationScenes>('auto')
 const sourceLang = ref<Language | 'auto'>('auto')
 const targetLang = ref<Language | 'auto'>('auto')
 const showHistory = ref(false)
-const historyCount = ref(loadHistory().length)
+const historyCount = ref(0)
+onMounted(() => { requestIdleCallback(() => { historyCount.value = loadHistory().length }) })
 const opposite = (language: Language): Language => language === 'en' ? 'zh' : 'en'
 const input = ref('')
 const hasInput = computed(() => /\S/.test(input.value))
@@ -346,11 +378,11 @@ const analyze = () => {
   window.clearTimeout(previewTimer)
   const req = request.value
   return preview ??= invoke<Info>('analyze', { req: { ...req, templates: rules.value } }).then(result => {
-    if (request.value !== req) return
+    if (request.value !== req || (busy.value && active.value)) return
     info.value = result
     return result
   }).catch(e => {
-    if (request.value === req) {
+    if (request.value === req && (!busy.value || !active.value)) {
       preview = undefined
       error.value = String(e)
     }
@@ -371,13 +403,14 @@ const showPrompt = async () => {
 }
 
 watch(request, () => {
+  timing.value = undefined
   error.value = status.value = output.value = ''
   if (snapshot.value.state !== 'idle') snapshot.value = { state: 'idle' }
   raw.value = false
   copied.value = false
   window.clearTimeout(previewTimer)
   preview = undefined
-  if (hasInput.value) previewTimer = window.setTimeout(analyze, 120)
+  if (hasInput.value && input.value.length <= 32000 && mode.value !== 'fast') previewTimer = window.setTimeout(analyze, 180)
   else info.value = undefined
 })
 
@@ -385,7 +418,7 @@ watch(sourceLang, value => {
   if (value !== 'auto' && value === targetLang.value) targetLang.value = opposite(value)
 })
 
-const chooseTarget = (language: Language) => {
+const chooseTarget = (language: Language | 'auto') => {
   targetLang.value = language
   if (sourceLang.value === language) sourceLang.value = 'auto'
 }
@@ -398,7 +431,7 @@ const enableHistory = () => {
 const useHistoryItem = async (item: HistoryEntry) => {
   showHistory.value = false
   if (item.scene === 'variable' || item.scene === 'function') {
-    dev.value = true
+    await openTools()
     await tools.value?.restoreName(item.scene, item.source, item.output)
     status.value = '已从历史记录回填'
     return
@@ -427,10 +460,15 @@ const swap = () => {
 const chooseProfile = async (event: Event) => {
   const select = event.target as HTMLSelectElement
   const id = select.value
-  select.value = cfg.value.active
+  select.value = active.value?.id || cfg.value.active
   if (!id) { panel.value = 'api'; return }
   try {
-    cfg.value = await selectProfile(id)
+    if (override.value) {
+      const updated = loadPreferences()
+      updated.routes[scope.value] = id
+      localStorage.setItem('preferences', JSON.stringify(updated))
+      prefs.value = updated
+    } else cfg.value = await selectProfile(id)
     status.value = error.value = ''
   } catch (e) {
     if (dev.value) status.value = String(e)
@@ -464,17 +502,21 @@ const resetTask = () => {
 }
 watch(dev, resetTask)
 
-const generate = async () => {
+const generate = async (refresh: boolean) => {
   const workspace = tools.value
   if (!workspace?.ready()) return
-  if (!active.value) { panel.value = 'api'; return }
+  if (!active.value) {
+    if (override.value) status.value = '指定接口已删除，请在翻译偏好中重新选择'
+    else panel.value = 'api'
+    return
+  }
   const start = Date.now()
   const tool = workspace.tool.name
   busy.value = true
   status.value = ''
   snapshot.value = { state: 'working', start, tool }
   try {
-    const text = await workspace.generate()
+    const text = await workspace.generate(refresh)
     const naming = workspace.namingRequest
     if (naming && prefs.value.history && text) {
       historyCount.value = addHistory({
@@ -495,14 +537,15 @@ const generate = async () => {
   } finally { busy.value = false }
 }
 
-const submit = async () => {
+const submit = async (refresh?: boolean | Event) => {
   if (busy.value || panel.value) return
-  if (dev.value) return generate()
+  if (dev.value) return generate(refresh === true)
   if (!hasInput.value) {
     editor.value?.focus()
     status.value = '请先输入原文'
     return
   }
+  timing.value = undefined
   const start = Date.now()
   cancelled = false
   const stage = (step: Stage) => {
@@ -515,7 +558,8 @@ const submit = async () => {
   output.value = status.value = error.value = ''
   try {
     window.clearTimeout(previewTimer)
-    if (preview || !active.value) {
+    if (active.value) preview = undefined
+    if (!active.value) {
       const details = await analyze()
       if (cancelled) throw '已取消翻译'
       if (!details) return
@@ -524,9 +568,13 @@ const submit = async () => {
         status.value = '仅含受保护内容，原样保留'
         return
       }
-      if (!active.value) { panel.value = 'api'; return }
+      if (override.value) { status.value = '指定接口已删除，请在翻译偏好中重新选择'; return }
+      panel.value = 'api'
+      return
     }
-    const result = await translate({ ...request.value, templates: rules.value }, prefs.value.stream, stage)
+    const result = await translate({ ...request.value, templates: rules.value }, prefs.value.stream, stage, refresh === true)
+    const total = Date.now() - start
+    if (!result.info.protected) timing.value = { ...result.metrics, total, model: active.value?.model || "" }
     output.value = result.text
     info.value = result.info
     preview = Promise.resolve(result.info)
@@ -537,7 +585,7 @@ const submit = async () => {
       }).length
     }
     status.value = result.info.protected ? '仅含受保护内容，原样保留' :
-      '用时 ' + ((Date.now() - start) / 1000).toFixed(1) + ' 秒'
+      result.metrics.cached ? '命中缓存' : '用时 ' + (total / 1000).toFixed(2) + ' 秒'
   } catch (e) {
     if (e === '已取消翻译') status.value = e
     else error.value = String(e)
@@ -553,6 +601,20 @@ const submit = async () => {
 
 <style scoped>
 .toolArea { display: contents; }
+.stats { width:min(390px,90vw); }
+.stats article { padding:20px; }
+.stats p { color:var(--muted); overflow-wrap:anywhere; }
+.stats dl { display:grid; grid-template-columns:1fr auto; gap:12px; }
+.stats dd { text-align:right; font-variant-numeric:tabular-nums; }
+.timing { color:var(--caramel); white-space:normal; padding:0 4px; }
+.controls { flex-wrap:wrap; gap:6px; }
+@media (max-width:1050px) {
+  .modes button { padding-inline:8px; gap:4px; font-size:14px; }
+}
+@media (max-width:900px) {
+  .modes svg { display:none; }
+  .modes button { padding-inline:6px; font-size:13px; }
+}
 .switcher { display: flex; margin-right: auto; border-radius: 12px; border: 1px solid var(--line); background: var(--control); }
 .switcher button { height: 34px; min-width: 94px; }
 .switcher button:hover { background: var(--hover); }
