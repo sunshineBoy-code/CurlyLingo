@@ -4,20 +4,25 @@ import type { Mode, Language } from './translate'
 import { builtin } from './prompts'
 
 export const defaults = () => ({
-  shortcuts: true, keys: ['Alt+Space', 'Alt+Q', 'Alt+W', 'Alt+B', 'Alt+E'],
+  shortcuts: true, shortcutVersion: 2, keys: ['Alt+Space', 'Alt+W', 'Alt+B', 'Alt+E'],
   smart: true, stream: true, history: false, templates: builtin(), active: {} as Record<string,string>,
   size: 56, opacity: 100, delay: 6.5, motion: true,
-  mode: 'smart' as Mode, target: 'auto' as Language | 'auto', pin: false, replace: true,
+  mode: 'smart' as Mode, target: 'auto' as Language | 'auto', pin: false,
 })
 export type Preferences = ReturnType<typeof defaults>
 export const loadPreferences = (): Preferences => {
   const value = localStorage.getItem('preferences')
-  const prefs: Preferences = value ? { ...defaults(), ...JSON.parse(value) } : defaults()
-  if (prefs.keys.length === 4) {
-    const extra = ['Alt+E','Ctrl+Alt+E','Alt+R','Ctrl+Alt+R','Alt+T'].find(key => !prefs.keys.includes(key))!
-    prefs.keys.push(extra)
+  if (!value) return defaults()
+  const saved = JSON.parse(value)
+  if (saved.keys && !saved.shortcutVersion) {
+    // Older layouts had selection translation at index 1 and an optional AI menu.
+    saved.keys.splice(1, 1)
+    if (saved.keys.length === 3) {
+      saved.keys.push(['Alt+E','Ctrl+Alt+E','Alt+R','Ctrl+Alt+R'].find(key => !saved.keys.includes(key)))
+    }
+    delete saved.replace
   }
-  return prefs
+  return { ...defaults(), ...saved }
 }
 export const bindKeys = (prefs: Preferences, startup = false) =>
   invoke<string[]>('set_shortcuts', { keys: prefs.shortcuts ? prefs.keys : [], startup })

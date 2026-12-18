@@ -37,7 +37,7 @@
           <template v-if="page === 3">
             <label><b>启用全局快捷键</b><input v-model="draft.shortcuts" class="switch" type="checkbox" /></label>
             <div v-for="(item,i) in actions" :key="item.name" class="binding">
-              <component :is="pages[i].icon" />{{ pages[i].name }}
+              <component :is="item.icon" />{{ item.name }}
               <button :disabled="!draft.shortcuts" :aria-label="'修改'+item.name+'快捷键'" :class="{ listening: recording === i }"
                 @click="record(i)" @blur="stopRecording" @keydown="capture($event,i)">
                 <span v-if="recording === i">请按组合键…</span>
@@ -49,7 +49,7 @@
                 <Pencil />
               </button>
             </div>
-            <div class="tip"><Info />选中文字后按 {{ draft.keys[1].split('+').join(' + ') }}，在原处查看译文。</div>
+            <div class="tip"><Info />复制文本后按 {{ draft.keys[1].split('+').join(' + ') }}，查看剪贴板译文。</div>
           </template>
           <template v-if="page === 4">
             <label>目标语言<select v-model="draft.target">
@@ -57,8 +57,7 @@
               <option v-for="(label, code) in languages" :key="code" :value="code">{{ label }}</option>
             </select></label>
             <label>默认置顶结果窗口<input v-model="draft.pin" class="switch" type="checkbox" /></label>
-            <label>允许手动替换可编辑选区<input v-model="draft.replace" class="switch" type="checkbox" /></label>
-            <div class="tip"><Info />仅在主动触发时读取文本并发送到当前 AI 接口。请勿选择敏感信息。</div>
+            <div class="tip"><Info />仅在主动触发时读取文本并发送到当前 AI 接口。请勿复制敏感信息。</div>
           </template>
           <template v-if="page === 5">
             <div class="demo"><img :src="mark + (draft.motion ? '#loop' : '#still')" alt="悬浮球预览" :style="{width:draft.size+'px',opacity:draft.opacity/100}" /></div>
@@ -102,12 +101,12 @@ const pages = [
   {name:'AI 接口', icon:Network, hint:'管理兼容 OpenAI 的服务和模型。'},
   {name:'翻译偏好', icon:Languages, hint:'为主窗口和快捷翻译设置默认模式。'},
   {name:'全局快捷键', icon:Keyboard, hint:'点击右侧按键组合即可修改。'},
-  {name:'划词翻译', icon:ScanText, hint:'在其他应用选中文字后，用快捷键打开翻译卡片。'},
+  {name:'剪贴板翻译', icon:ScanText, hint:'复制文本后，用快捷键打开翻译卡片。'},
   {name:'悬浮球', icon:Orbit, hint:'右键打开快捷菜单。自动收起时间设为 0 可保留结果。'},
   {name:'关于与更新', icon:Info, hint:'检查正式版并管理自动更新。'},
   {name:'提示词管理',icon:Sparkles,hint:'管理翻译和开发工具的风格偏好，格式与代码保护规则始终生效。'},
 ]
-const actions = [{name:'唤起主窗口',icon:AppWindow},{name:'翻译选中文本',icon:Languages},{name:'翻译剪贴板',icon:Clipboard},{name:'显示或隐藏悬浮球',icon:Orbit},{name:"划词 AI 菜单",icon:Sparkles}]
+const actions = [{name:'唤起主窗口',icon:AppWindow},{name:'翻译剪贴板',icon:Clipboard},{name:'显示或隐藏悬浮球',icon:Orbit},{name:"划词 AI 菜单",icon:Sparkles}]
 const sliders = [
   {id:'size',name:'悬浮球大小',min:40,max:88,step:2,unit:' px'},
   {id:'opacity',name:'不透明度',min:30,max:100,step:5,unit:'%'},
@@ -147,7 +146,7 @@ const reset = () => {
   const d = defaults()
   if (page.value === 3) Object.assign(draft.value,{keys:d.keys,shortcuts:d.shortcuts})
   if (page.value === 2) Object.assign(draft.value,{mode:d.mode,history:d.history})
-  if (page.value === 4) Object.assign(draft.value,{pin:d.pin,replace:d.replace,target:d.target})
+  if (page.value === 4) Object.assign(draft.value,{pin:d.pin,target:d.target})
   if (page.value === 5) Object.assign(draft.value,{size:d.size,opacity:d.opacity,motion:d.motion,delay:d.delay})
   message.value = ''
 }
