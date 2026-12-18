@@ -10,6 +10,7 @@
           <span>翻译历史默认关闭，仅保存在本机。开启后将自动记录主窗口和剪贴板翻译结果。</span>
           <button class="primary" @click="emit('enable')">立即开启</button>
         </div>
+        <p v-if="problem" role="alert">{{ problem }}</p>
         <div class="toolbar">
           <label class="search">
             <Search />
@@ -57,7 +58,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ArrowUpLeft, Check, Copy, History, Pin, Search, Trash2, X } from 'lucide-vue-next'
-import { clearHistory, filterHistory, loadHistory, removeHistory, togglePin, type HistoryEntry } from './history'
+import { changeHistory, clearHistory, filterHistory, loadHistory, removeHistory, togglePin, type HistoryEntry } from './history'
 import { languages, scenes } from './translate'
 
 defineProps<{ enabled: boolean }>()
@@ -82,14 +83,17 @@ const refresh = () => {
 
 const close = () => dialog.value?.close()
 
-const pin = (id: string) => {
-  items.value = togglePin(id)
+const problem = ref('')
+const applyChange = async (change: () => HistoryEntry[]) => {
+  const next = await changeHistory(change)
+  problem.value = next ? '' : '历史记录未保存，请检查本地存储空间'
+  if (next) {
+    items.value = next
+    emit('changed', next.length)
+  }
 }
-
-const remove = (id: string) => {
-  items.value = removeHistory(id)
-  emit('changed', items.value.length)
-}
+const pin = (id: string) => applyChange(() => togglePin(id))
+const remove = (id: string) => applyChange(() => removeHistory(id))
 
 const clear = () => {
   if (!confirming.value) {
@@ -99,8 +103,7 @@ const clear = () => {
     return
   }
   confirming.value = false
-  items.value = clearHistory(hasPinned.value)
-  emit('changed', items.value.length)
+  applyChange(() => clearHistory(hasPinned.value))
 }
 
 const copy = async (item: HistoryEntry) => {

@@ -73,10 +73,6 @@ impl Options {
     }
 }
 
-pub async fn chat(http: &Client, profile: &Profile, key: &str, system: &str, user: &str) -> Result<String, String> {
-    complete(http, profile, key, system, user, None, "").await
-}
-
 pub type Delta = tauri::ipc::Channel<String>;
 
 pub async fn complete(http: &Client, profile: &Profile, key: &str, system: &str, user: &str,
@@ -183,10 +179,10 @@ impl Stream {
 }
 
 #[tauri::command]
-pub async fn test_profile(mut profile: Profile, key: String, state: tauri::State<'_, crate::AppState>) -> Result<(), String> {
+pub async fn test_profile(mut profile: Profile, key: String, thinking: String, state: tauri::State<'_, crate::AppState>) -> Result<(), String> {
     profile.validate()?;
     let key = profile.key(&key)?;
-    chat(&state.http, &profile, &key, "Reply with OK only.", "Test").await?;
+    complete(&state.http, &profile, &key, "Reply with OK only.", "Test", None, &thinking).await?;
     Ok(())
 }
 

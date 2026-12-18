@@ -68,8 +68,8 @@
                 <option v-for="(label, code) in languages" :key="code" :value="code">{{ label }}</option>
               </select>
             </label>
-            <span v-if="hasInput && sourceLang === 'auto' && info && !info.protected" class="tag">
-              {{ languages[opposite(info.target)] }}
+            <span v-if="hasInput && sourceLang === 'auto' && info?.source && !info.protected" class="tag">
+              {{ languages[info.source] }}
             </span>
             <button v-if="input" class="quiet" :disabled="busy" aria-label="清空原文" @click="clear"><Trash2 />清空</button>
             <button v-else class="quiet" :disabled="busy" @click="paste"><ClipboardPaste />粘贴</button>
@@ -102,7 +102,7 @@
                 <option v-for="(label, code) in languages" :key="code" :value="code">{{ label }}</option>
               </select>
             </label>
-            <button v-if="output && prefs.cache && !info?.protected" class="quiet" :disabled="busy" @click="submit(true)">重新翻译</button>
+            <button v-if="output && (prefs.cache || timing?.warning) && !info?.protected" class="quiet" :disabled="busy" @click="submit(true)">重新翻译</button>
             <button class="quiet" :disabled="!output" @click="copy">
               <Check v-if="copied" /><Copy v-else />{{ copied ? '已复制' : '复制' }}
             </button>
@@ -126,7 +126,8 @@
             </template>
           </div>
           <div class="editBottom">
-            <span class="safe"><ShieldCheck />代码格式保护</span>
+            <span v-if="timing?.warning" class="warning" role="alert">{{ timing.warning }}</span>
+            <span v-else class="safe"><ShieldCheck />代码格式保护</span>
             <span>{{ output.length.toLocaleString() }} 字符</span>
           </div>
         </section>
@@ -160,6 +161,17 @@
       </footer>
     </main>
 
+    <dialog ref="swapDialog" class="stats" aria-label="确认原文语言">
+      <article>
+        <header class="dialogTitle"><strong>请选择原文语言再交换</strong>
+          <button class="quiet" @click="swapDialog?.close()">取消</button>
+        </header>
+        <div class="profiles">
+          <button v-for="(label, code) in languages" :key="code" :disabled="code === target"
+            @click="swapDialog?.close(); exchange(code)">{{ label }}</button>
+        </div>
+      </article>
+    </dialog>
     <dialog ref="stats" class="stats" aria-label="翻译耗时" @click.self="stats?.close()">
       <article v-if="timing">
         <header class="dialogTitle"><strong>翻译耗时</strong><button class="quiet" @click="stats?.close()">关闭</button></header>
@@ -203,7 +215,7 @@ import {
 } from 'lucide-vue-next'
 import { useCapsule, type Stage } from './capsule'
 const SettingsCenter = defineAsyncComponent(() => import('./SettingsCenter.vue'))
-import { bindKeys, loadPreferences, type Preferences } from './preferences'
+import { bindKeys, loadPreferences, pruneProfiles, type Preferences } from './preferences'
 import type { UnlistenFn } from '@tauri-apps/api/event'
 import CloseDialog from './CloseDialog.vue'
 import DocumentPreview from './DocumentPreview.vue'
@@ -211,7 +223,7 @@ import type DeveloperTools from './DeveloperTools.vue'
 const HistoryDialog = defineAsyncComponent(() => import('./HistoryDialog.vue'))
 const SettingsDialog = defineAsyncComponent(() => import('./SettingsDialog.vue'))
 import UpdatePanel from './UpdatePanel.vue'
-import { addHistory, loadHistory, type HistoryEntry } from './history'
+import { addHistory, changeHistory, loadHistory, type HistoryEntry } from './history'
 import mark from './mark.svg?no-inline'
 import { fetchSettings, languages, scenes, translationScenes, selectProfile } from './translate'
 import type { Metrics, Info, Language, Mode, Settings, Tab } from './translate'
@@ -241,6 +253,13 @@ const choosingClose = ref(false)
 const editor = ref<HTMLTextAreaElement>()
 const prefs = ref(loadPreferences())
 const mode = ref<Mode>(prefs.value.mode)
+watch(() => cfg.value.profiles, profiles => {
+  if (!pruneProfiles(prefs.value, profiles)) return
+  try {
+    localStorage.setItem('preferences', JSON.stringify(prefs.value))
+    status.value = '已移除失效绑定，相关功能跟随当前接口'
+  } catch { status.value = '接口绑定清理未保存，请检查本地存储空间' }
+})
 const center = ref(false)
 const dev = ref(false)
 const developerView = shallowRef<typeof DeveloperTools>()
@@ -273,7 +292,7 @@ const targetLang = ref<Language | 'auto'>('auto')
 const showHistory = ref(false)
 const historyCount = ref(0)
 onMounted(() => { requestIdleCallback(() => { historyCount.value = loadHistory().length }) })
-const opposite = (language: Language): Language => language === 'en' ? 'zh' : 'en'
+const defaultTarget = (language: Language): Language => language === 'zh' || language === 'zh-tw' ? 'en' : 'zh'
 const input = ref('')
 const hasInput = computed(() => /\S/.test(input.value))
 const output = ref('')
@@ -283,7 +302,7 @@ const target = computed<Language>(() =>
     ? targetLang.value
     : sourceLang.value === 'auto'
       ? info.value?.target ?? 'zh'
-      : opposite(sourceLang.value)
+      : defaultTarget(sourceLang.value)
 )
 const busy = ref(false)
 const error = ref('')
@@ -291,7 +310,7 @@ const status = ref('')
 const copied = ref(false)
 const raw = ref(false)
 // Keep very large files in the native textareas, without building a DOM node for each token.
-const canPreview = computed(() => !!output.value && info.value?.scene === 'docs'
+const canPreview = computed(() => !!output.value && !timing.value?.warning && info.value?.scene === 'docs'
   && input.value.length + output.value.length <= 100_000)
 const formatted = computed(() => canPreview.value && !raw.value)
 
@@ -314,11 +333,7 @@ const editPreview = () => {
 
 const request = computed(() => ({
   text: input.value, mode: mode.value, scene: scene.value,
-  target: targetLang.value !== 'auto'
-    ? targetLang.value
-    : sourceLang.value === 'auto'
-      ? 'auto'
-      : opposite(sourceLang.value),
+  source: sourceLang.value, target: targetLang.value,
 }))
 
 const listeners: UnlistenFn[] = []
@@ -403,6 +418,7 @@ const showPrompt = async () => {
 }
 
 watch(request, () => {
+  info.value = undefined
   timing.value = undefined
   error.value = status.value = output.value = ''
   if (snapshot.value.state !== 'idle') snapshot.value = { state: 'idle' }
@@ -411,11 +427,10 @@ watch(request, () => {
   window.clearTimeout(previewTimer)
   preview = undefined
   if (hasInput.value && input.value.length <= 32000 && mode.value !== 'fast') previewTimer = window.setTimeout(analyze, 180)
-  else info.value = undefined
 })
 
 watch(sourceLang, value => {
-  if (value !== 'auto' && value === targetLang.value) targetLang.value = opposite(value)
+  if (value !== 'auto' && value === targetLang.value) targetLang.value = 'auto'
 })
 
 const chooseTarget = (language: Language | 'auto') => {
@@ -430,6 +445,8 @@ const enableHistory = () => {
 }
 const useHistoryItem = async (item: HistoryEntry) => {
   showHistory.value = false
+  mode.value = item.mode
+  timing.value = undefined
   if (item.scene === 'variable' || item.scene === 'function') {
     await openTools()
     await tools.value?.restoreName(item.scene, item.source, item.output)
@@ -437,7 +454,7 @@ const useHistoryItem = async (item: HistoryEntry) => {
     return
   }
   dev.value = false
-  sourceLang.value = 'auto'
+  sourceLang.value = item.sourceLang || 'auto'
   targetLang.value = item.target
   scene.value = item.scene
   input.value = item.source
@@ -450,9 +467,21 @@ const clear = async () => {
   await nextTick()
   editor.value?.focus()
 }
-const swap = () => {
+const swapDialog = ref<HTMLDialogElement>()
+const swap = async () => {
+  const original = request.value
+  const detected = sourceLang.value === 'auto' && hasInput.value ? info.value || await analyze() : undefined
+  if (busy.value || request.value !== original) return
   const prevTarget = target.value
-  const prevSource: Language = sourceLang.value === 'auto' ? opposite(prevTarget) : sourceLang.value
+  const prevSource = sourceLang.value === 'auto' ? detected?.source : sourceLang.value
+  if (hasInput.value && (!prevSource || prevSource === prevTarget)) {
+    swapDialog.value?.showModal()
+    return
+  }
+  exchange(prevSource || defaultTarget(prevTarget))
+}
+const exchange = (prevSource: Language) => {
+  const prevTarget = target.value
   if (output.value) input.value = output.value
   sourceLang.value = prevTarget
   targetLang.value = prevSource
@@ -518,13 +547,16 @@ const generate = async (refresh: boolean) => {
   try {
     const text = await workspace.generate(refresh)
     const naming = workspace.namingRequest
+    let historyFailed = false
     if (naming && prefs.value.history && text) {
-      historyCount.value = addHistory({
+      const saved = await changeHistory(() => addHistory({
         source: naming.text, output: text, scene: naming.scene, target: 'en', mode: naming.mode, from: 'main',
-      }).length
+      }))
+      if (saved) historyCount.value = saved.length
+      else historyFailed = true
     }
     const elapsed = Date.now() - start
-    status.value = '用时 ' + (elapsed / 1000).toFixed(1) + ' 秒'
+    status.value = historyFailed ? '生成成功，历史未保存' : '用时 ' + (elapsed / 1000).toFixed(1) + ' 秒'
     snapshot.value = { state: 'done', text, elapsed, tool }
   } catch (e) {
     if (e === '已取消翻译') {
@@ -578,11 +610,17 @@ const submit = async (refresh?: boolean | Event) => {
     output.value = result.text
     info.value = result.info
     preview = Promise.resolve(result.info)
+    if (result.metrics.warning) {
+      status.value = '仅部分译文可用'
+      return
+    }
     if (prefs.value.history && !result.info.protected && result.text) {
-      historyCount.value = addHistory({
-        source: input.value, output: result.text,
+      const saved = await changeHistory(() => addHistory({
+        source: input.value, sourceLang: sourceLang.value, output: result.text,
         scene: result.info.scene, target: result.info.target, mode: mode.value, from: 'main',
-      }).length
+      }))
+      if (!saved) { status.value = '翻译成功，历史未保存'; return }
+      historyCount.value = saved.length
     }
     status.value = result.info.protected ? '仅含受保护内容，原样保留' :
       result.metrics.cached ? '命中缓存' : '用时 ' + (total / 1000).toFixed(2) + ' 秒'
@@ -591,7 +629,8 @@ const submit = async (refresh?: boolean | Event) => {
     else error.value = String(e)
   } finally {
     busy.value = false
-    if (output.value) snapshot.value = { state: 'done', text: output.value, elapsed: Date.now() - start }
+    if (timing.value?.warning) snapshot.value = { state: 'error', text: timing.value.warning }
+    else if (output.value) snapshot.value = { state: 'done', text: output.value, elapsed: Date.now() - start }
     else if (error.value) snapshot.value = { state: 'error', text: error.value }
     else if (cancelled) snapshot.value = { state: 'cancelled', text: '已取消翻译' }
     else snapshot.value = { state: 'idle' }

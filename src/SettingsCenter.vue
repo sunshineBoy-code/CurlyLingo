@@ -112,10 +112,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { getVersion } from '@tauri-apps/api/app'
 import { Settings, Network, Languages, Keyboard, ScanText, Orbit, Info, Sparkles, ArrowLeft, ChevronRight, Pencil, RotateCcw, AppWindow, Clipboard } from 'lucide-vue-next'
-import { bindKeys, defaults, loadPreferences, shortcutText, type Preferences } from './preferences'
+import { bindKeys, defaults, loadPreferences, pruneProfiles, shortcutText, type Preferences } from './preferences'
 import PromptManager from './PromptManager.vue'
 import { languages, type Settings as Config, type Mode, type Scene, type Tab } from './translate'
 import mark from './mark.svg?no-inline'
@@ -127,7 +127,7 @@ const clearCache = async () => {
   catch (e) { message.value = String(e) }
 }
 const running = ref(false)
-defineProps<{ sample: {text:string;mode:Mode;scene:Scene;target:string}; config: Config; night: boolean; enabled: boolean; warning: string; dev: boolean }>()
+const props = defineProps<{ sample: {text:string;mode:Mode;scene:Scene;target:string}; config: Config; night: boolean; enabled: boolean; warning: string; dev: boolean }>()
 const emit = defineEmits<{ leave: []; saved: [prefs: Preferences, previous: Preferences, rebound: boolean]; toggle: []; theme: []; panel: [tab: Tab]; updates: []; closeSettings: [] }>()
 const pages = [
   {name:'通用设置', icon:Settings, hint:'调整外观与窗口行为，修改后立即生效。'},
@@ -150,6 +150,7 @@ const version = ref('')
 getVersion().then(v => { version.value = v })
 const initial = loadPreferences()
 const draft = ref(loadPreferences())
+watch(() => props.config.profiles, profiles => pruneProfiles(draft.value, profiles))
 const editable = computed(() => [2,3,4,5,7].includes(page.value) || JSON.stringify(draft.value) !== JSON.stringify(initial))
 const recording = ref(-1)
 const message = ref('')

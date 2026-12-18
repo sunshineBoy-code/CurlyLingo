@@ -1,6 +1,24 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { addHistory, clearHistory, filterHistory, loadHistory, removeHistory, togglePin } from '../src/history.ts'
+import { addHistory, changeHistory, clearHistory, filterHistory, loadHistory, removeHistory, togglePin } from '../src/history.ts'
+
+test('dedup updates metadata and distinguishes source languages', () => {
+  const store = memoryStorage()
+  const item = { source: 'Test', output: '测试', scene: 'text', target: 'zh', mode: 'smart', from: 'main' }
+  addHistory(item, 10, store)
+  const latest = addHistory({ ...item, mode: 'fast', from: 'quick', sourceLang: 'auto' }, 10, store)
+  assert.equal(latest.length, 1)
+  assert.equal(latest[0].from, 'quick')
+  assert.equal(latest[0].mode, 'fast')
+  assert.equal(addHistory({ ...item, sourceLang: 'de' }, 10, store).length, 2)
+})
+
+test('storage errors stay inside the shared history lock', async () => {
+  const calls = []
+  const locks = { request: (key, work) => { calls.push(key); return work() } }
+  assert.equal(await changeHistory(() => { throw Error('quota') }, locks), null)
+  assert.deepEqual(calls, ['curlylingo-history'])
+})
 
 const memoryStorage = () => {
   const data = new Map()

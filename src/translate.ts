@@ -37,12 +37,14 @@ export interface Settings {
   terms: [string, string][]
 }
 export interface Info {
+  source: Language | null
   scene: Scene
   target: Language
   prompt: string
   protected: boolean
 }
 export interface Metrics {
+  warning: string | null
   cached: boolean; parallel: boolean; prepare: number; analysis: number
   first: number | null; request: number; restore: number
 }
@@ -53,6 +55,6 @@ export const saveCloseAction = (action: CloseAction | null) => invoke<Settings>(
 export const selectProfile = (id: string) => invoke<Settings>('select_profile', { id })
 export const deleteProfile = (id: string) => invoke<Settings>('delete_profile', { id })
 export const saveProfile = (profile: Profile, key: string) => invoke<Settings>('save_profile', { profile, key })
-export const testProfile = (profile: Profile, key: string) => invoke<void>('test_profile', { profile, key })
+export const testProfile = (profile: Profile, key: string, thinking: string) => invoke<void>('test_profile', { profile, key, thinking })
 export const listModels = (profile: Profile, key: string) => invoke<string[]>('list_models', { profile, key })
 export const saveProject = (context: string, terms: Settings['terms']) => invoke<Settings>('save_project', { context, terms })
